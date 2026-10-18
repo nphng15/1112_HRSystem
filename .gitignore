@@ -1,5 +1,4 @@
 # ---------- Dataset & data (không commit — lớn, riêng tư) ----------
-kaggel datasets/
 data/
 *.db
 *.sqlite
