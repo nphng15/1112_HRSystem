@@ -1,0 +1,365 @@
+import os
+import json
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from typing import Optional, List, Dict, Any, Iterator
+
+DB_PATH = os.environ.get("HR_DB_PATH", os.path.join("data", "hr_system.db"))
+
+
+def _new_id() -> str:
+    return uuid.uuid4().hex
+
+
+@contextmanager
+def get_conn(db_path: str = DB_PATH) -> Iterator[sqlite3.Connection]:
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _row_to_dict(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
+    return dict(row) if row is not None else None
+
+
+def _rows_to_dicts(rows: List[sqlite3.Row]) -> List[Dict[str, Any]]:
+    return [dict(r) for r in rows]
+
+
+def _json_dumps(obj: Any) -> str:
+    return json.dumps(obj, ensure_ascii=False)
+
+
+def _json_loads(text: Optional[str]) -> Any:
+    if not text:
+        return None
+    try:
+        return json.loads(text)
+    except Exception:
+        return None
+
+
+# jobs
+def create_job(conn: sqlite3.Connection, title: str, description: str,
+               required_skills: str = "", alpha: float = 0.5,
+               beta: float = 0.5, status: str = "open") -> str:
+    job_id = _new_id()
+    conn.execute(
+        "INSERT INTO jobs (job_id, title, description, required_skills,"
+        " alpha_weight, beta_weight, status) VALUES (?,?,?,?,?,?,?)",
+        (job_id, title, description, required_skills, alpha, beta, status),
+    )
+    return job_id
+
+
+def get_job(conn: sqlite3.Connection, job_id: str) -> Optional[Dict[str, Any]]:
+    row = conn.execute("SELECT * FROM jobs WHERE job_id=?", (job_id,)).fetchone()
+    return _row_to_dict(row)
+
+
+def list_jobs(conn: sqlite3.Connection, status: Optional[str] = None) -> List[Dict[str, Any]]:
+    if status:
+        rows = conn.execute(
+            "SELECT * FROM jobs WHERE status=? ORDER BY created_at DESC", (status,)
+        ).fetchall()
+    else:
+        rows = conn.execute("SELECT * FROM jobs ORDER BY created_at DESC").fetchall()
+    return _rows_to_dicts(rows)
+
+
+# candidates + resumes
+def create_candidate(conn: sqlite3.Connection, full_name: str = "",
+                     email: str = "", phone: str = "") -> str:
+    cid = _new_id()
+    conn.execute(
+        "INSERT INTO candidates (candidate_id, full_name, email, phone) VALUES (?,?,?,?)",
+        (cid, full_name, email, phone),
+    )
+    return cid
+
+
+def list_candidates(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM candidates ORDER BY created_at DESC").fetchall()
+    return _rows_to_dicts(rows)
+
+
+def create_resume(conn: sqlite3.Connection, candidate_id: str,
+                  original_filename: str = "", file_format: str = "txt",
+                  raw_text: str = "", anonymized_text: str = "",
+                  cleaned_text: str = "", job_id: Optional[str] = None) -> str:
+    rid = _new_id()
+    conn.execute(
+        "INSERT INTO resumes (resume_id, candidate_id, job_id, original_filename,"
+        " file_format, raw_text, anonymized_text, cleaned_text)"
+        " VALUES (?,?,?,?,?,?,?,?)",
+        (rid, candidate_id, job_id, original_filename, file_format,
+         raw_text, anonymized_text, cleaned_text),
+    )
+    return rid
+
+
+def get_resume(conn: sqlite3.Connection, resume_id: str) -> Optional[Dict[str, Any]]:
+    row = conn.execute("SELECT * FROM resumes WHERE resume_id=?", (resume_id,)).fetchone()
+    return _row_to_dict(row)
+
+
+def list_resumes_for_job(conn: sqlite3.Connection, job_id: Optional[str] = None
+                         ) -> List[Dict[str, Any]]:
+    if job_id:
+        rows = conn.execute(
+            "SELECT * FROM resumes WHERE job_id=? ORDER BY created_at", (job_id,)
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM resumes WHERE job_id IS NULL ORDER BY created_at"
+        ).fetchall()
+    return _rows_to_dicts(rows)
+
+
+# screening_results
+def upsert_screening_result(conn: sqlite3.Connection, job_id: str, resume_id: str,
+                            s_cv_tfidf: float, s_cv_keyword: float,
+                            s_cv_sbert: float, s_cv_greedy: float,
+                            s_cv_final: float, matched_skills: Any,
+                            rank: int) -> str:
+    sid = _new_id()
+    conn.execute(
+        "INSERT INTO screening_results (screening_id, job_id, resume_id, s_cv_tfidf,"
+        " s_cv_keyword, s_cv_sbert, s_cv_greedy, s_cv_final, matched_skills, rank)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (sid, job_id, resume_id, s_cv_tfidf, s_cv_keyword, s_cv_sbert,
+         s_cv_greedy, s_cv_final, _json_dumps(matched_skills), rank),
+    )
+    return sid
+
+
+def list_screening_for_job(conn: sqlite3.Connection, job_id: str,
+                           top_k: Optional[int] = None) -> List[Dict[str, Any]]:
+    sql = ("SELECT sr.*, r.original_filename, c.full_name, c.email"
+           " FROM screening_results sr"
+           " JOIN resumes r ON r.resume_id = sr.resume_id"
+           " JOIN candidates c ON c.candidate_id = r.candidate_id"
+           " WHERE sr.job_id=? ORDER BY sr.rank")
+    params: tuple = (job_id,)
+    if top_k:
+        sql += " LIMIT ?"
+        params = (job_id, top_k)
+    rows = conn.execute(sql, params).fetchall()
+    out = _rows_to_dicts(rows)
+    for r in out:
+        r["matched_skills"] = _json_loads(r.get("matched_skills"))
+    return out
+
+
+def get_screening_for_resume(conn: sqlite3.Connection, job_id: str,
+                             resume_id: str) -> Optional[Dict[str, Any]]:
+    row = conn.execute(
+        "SELECT * FROM screening_results WHERE job_id=? AND resume_id=?",
+        (job_id, resume_id),
+    ).fetchone()
+    d = _row_to_dict(row)
+    if d:
+        d["matched_skills"] = _json_loads(d.get("matched_skills"))
+    return d
+
+
+# interview_sessions + transcripts + evaluations
+def create_session(conn: sqlite3.Connection, candidate_id: str, job_id: str,
+                   mode: str = "text") -> str:
+    sid = _new_id()
+    conn.execute(
+        "INSERT INTO interview_sessions (session_id, candidate_id, job_id, status, mode)"
+        " VALUES (?,?,?,?,?)",
+        (sid, candidate_id, job_id, "pending", mode),
+    )
+    return sid
+
+
+def get_session(conn: sqlite3.Connection, session_id: str) -> Optional[Dict[str, Any]]:
+    row = conn.execute(
+        "SELECT * FROM interview_sessions WHERE session_id=?", (session_id,)
+    ).fetchone()
+    return _row_to_dict(row)
+
+
+def save_session_state(conn: sqlite3.Connection, session_id: str,
+                       state: Dict[str, Any]) -> None:
+    """F — persist InterviewState (JSON) để resume phiên sau khi restart."""
+    conn.execute(
+        "UPDATE interview_sessions SET state_json=? WHERE session_id=?",
+        (_json_dumps(state), session_id),
+    )
+
+
+def load_session_state(conn: sqlite3.Connection, session_id: str
+                       ) -> Optional[Dict[str, Any]]:
+    """F — đọc lại InterviewState đã lưu; None nếu chưa có."""
+    row = conn.execute(
+        "SELECT state_json FROM interview_sessions WHERE session_id=?",
+        (session_id,)).fetchone()
+    if not row or not row["state_json"]:
+        return None
+    return _json_loads(row["state_json"])
+
+
+def update_session_status(conn: sqlite3.Connection, session_id: str, status: str,
+                          set_started: bool = False, set_ended: bool = False) -> None:
+    sql = "UPDATE interview_sessions SET status=?"
+    params: list = [status]
+    if set_started:
+        sql += ", started_at=datetime('now')"
+    if set_ended:
+        sql += ", ended_at=datetime('now')"
+    sql += " WHERE session_id=?"
+    params.append(session_id)
+    conn.execute(sql, tuple(params))
+
+
+def insert_transcript(conn: sqlite3.Connection, session_id: str, turn_index: int,
+                      speaker: str, content: str,
+                      injection_flag: bool = False,
+                      injection_reason: str = "") -> str:
+    tid = _new_id()
+    conn.execute(
+        "INSERT INTO transcripts (transcript_id, session_id, turn_index, speaker,"
+        " content, injection_flag, injection_reason) VALUES (?,?,?,?,?,?,?)",
+        (tid, session_id, turn_index, speaker, content,
+         1 if injection_flag else 0, injection_reason),
+    )
+    return tid
+
+
+def list_sessions(conn: sqlite3.Connection,
+                  job_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    sql = (
+        "SELECT s.session_id, s.status, s.mode, s.started_at, s.ended_at, s.created_at,"
+        " c.candidate_id, c.full_name, c.email, j.job_id, j.title AS job_title,"
+        " f.s_final, f.is_discrepancy_flag"
+        " FROM interview_sessions s"
+        " JOIN candidates c ON c.candidate_id = s.candidate_id"
+        " JOIN jobs j ON j.job_id = s.job_id"
+        " LEFT JOIN fusion_results f ON f.session_id = s.session_id"
+    )
+    params: tuple = ()
+    if job_id:
+        sql += " WHERE s.job_id=?"
+        params = (job_id,)
+    sql += " ORDER BY s.created_at DESC"
+    rows = conn.execute(sql, params).fetchall()
+    out = _rows_to_dicts(rows)
+    for r in out:
+        r["is_discrepancy_flag"] = bool(r.get("is_discrepancy_flag"))
+    return out
+
+
+def list_transcripts(conn: sqlite3.Connection, session_id: str) -> List[Dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM transcripts WHERE session_id=? ORDER BY turn_index",
+        (session_id,),
+    ).fetchall()
+    out = _rows_to_dicts(rows)
+    for r in out:
+        r["injection_flag"] = bool(r.get("injection_flag"))
+    return out
+
+
+def insert_evaluation(conn: sqlite3.Connection, session_id: str,
+                      transcript_id: Optional[str], scores: Dict[str, Any]) -> str:
+    eid = _new_id()
+    conn.execute(
+        "INSERT INTO evaluations (evaluation_id, transcript_id, session_id, relevance,"
+        " completeness, coherence, accuracy, s_interview, rationale)"
+        " VALUES (?,?,?,?,?,?,?,?,?)",
+        (eid, transcript_id, session_id,
+         scores.get("relevance"), scores.get("completeness"),
+         scores.get("coherence"), scores.get("accuracy"),
+         scores.get("s_interview"), _json_dumps(scores.get("rationale"))),
+    )
+    return eid
+
+
+def list_evaluations(conn: sqlite3.Connection, session_id: str) -> List[Dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM evaluations WHERE session_id=? ORDER BY created_at",
+        (session_id,),
+    ).fetchall()
+    out = _rows_to_dicts(rows)
+    for r in out:
+        r["rationale"] = _json_loads(r.get("rationale"))
+    return out
+
+
+# fusion_results
+def upsert_fusion_result(conn: sqlite3.Connection, session_id: str,
+                         s_cv: float, s_interview: float, alpha: float,
+                         beta: float, s_final: float, delta_pct: float,
+                         is_discrepancy: bool) -> str:
+    """INSERT ... ON CONFLICT(session_id) DO UPDATE — idempotent cho re-fuse."""
+    fid = _new_id()
+    conn.execute(
+        "INSERT INTO fusion_results (fusion_id, session_id, s_cv, s_interview, alpha,"
+        " beta, s_final, delta_pct, is_discrepancy_flag) VALUES (?,?,?,?,?,?,?,?,?)"
+        " ON CONFLICT(session_id) DO UPDATE SET"
+        " s_cv=excluded.s_cv, s_interview=excluded.s_interview, alpha=excluded.alpha,"
+        " beta=excluded.beta, s_final=excluded.s_final, delta_pct=excluded.delta_pct,"
+        " is_discrepancy_flag=excluded.is_discrepancy_flag,"
+        " updated_at=datetime('now')",
+        (fid, session_id, s_cv, s_interview, alpha, beta, s_final, delta_pct,
+         1 if is_discrepancy else 0),
+    )
+    return fid
+
+
+def get_fusion_for_session(conn: sqlite3.Connection, session_id: str
+                           ) -> Optional[Dict[str, Any]]:
+    row = conn.execute(
+        "SELECT * FROM fusion_results WHERE session_id=?", (session_id,)
+    ).fetchone()
+    d = _row_to_dict(row)
+    if d:
+        d["is_discrepancy_flag"] = bool(d.get("is_discrepancy_flag"))
+    return d
+
+
+def apply_hr_override(conn: sqlite3.Connection, session_id: str,
+                      override_score: float, reason: str,
+                      actor: str) -> bool:
+    """Ghi đè điểm HR — chỉ khi fusion_results đã tồn tại cho session."""
+    cur = conn.execute(
+        "UPDATE fusion_results SET hr_override_score=?, hr_override_reason=?,"
+        " hr_overridden_by=?, updated_at=datetime('now') WHERE session_id=?",
+        (override_score, reason, actor, session_id),
+    )
+    return cur.rowcount > 0
+
+def insert_audit(conn: sqlite3.Connection, actor: str, action: str,
+                 session_id: Optional[str] = None, payload: Any = None) -> str:
+    aid = _new_id()
+    conn.execute(
+        "INSERT INTO audit_logs (audit_id, session_id, actor, action, payload)"
+        " VALUES (?,?,?,?,?)",
+        (aid, session_id, actor, action, _json_dumps(payload)),
+    )
+    return aid
+
+
+def list_audit_for_session(conn: sqlite3.Connection, session_id: str
+                           ) -> List[Dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM audit_logs WHERE session_id=? ORDER BY created_at",
+        (session_id,),
+    ).fetchall()
+    out = _rows_to_dicts(rows)
+    for r in out:
+        r["payload"] = _json_loads(r.get("payload"))
+    return out

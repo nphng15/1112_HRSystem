@@ -1,0 +1,944 @@
+import os
+import sys
+import asyncio
+import tempfile
+from typing import Optional, List, Dict, Any
+
+from starlette.concurrency import run_in_threadpool
+
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
+
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+import pandas as pd
+
+from backend.app import db as dbx
+from backend.app.parser.file_parser import extract_text, detect_format
+from backend.app.parser.pii_remover import PIIRemover
+from backend.app.parser.text_cleaner import TextCleaner
+from backend.app.rag.embedder import Embedder
+from backend.app.rag.greedy_matching import GreedyMatcher
+from backend.app.rag.baseline_matching import TFIDFBaselineMatcher
+from backend.app.rag.keyword_baseline import KeywordBaselineMatcher
+from backend.app.rag.fusion import (
+    fuse_scores, build_explainability, DISCREPANCY_THRESHOLD_PCT)
+from backend.app.agents.graph import InterviewEngine
+from backend.app.agents.state import new_state
+from backend.app.agents.llm import LLM
+from backend.app.inference.stt_service import STTService
+
+
+# =====================================================================
+# App & shared resources (lazy singletons — nạp 1 lần, dùng chung)
+# =====================================================================
+app = FastAPI(title="HR System — Smart Recruitment API", version="0.4.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in os.environ.get(
+        "HR_CORS_ORIGINS", "http://localhost:3000").split(",")],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+_pii = PIIRemover()
+_cleaner = TextCleaner()
+_embedder = Embedder()
+_greedy = GreedyMatcher(embedder=_embedder)
+_tfidf = TFIDFBaselineMatcher()
+_keyword = KeywordBaselineMatcher()
+_llm = LLM()
+_stt = STTService()
+
+_ENGINES: Dict[str, Dict[str, Any]] = {}
+
+class JobIn(BaseModel):
+    title: str
+    description: str
+    required_skills: str = ""
+    alpha: float = 0.5
+    beta: float = 0.5
+
+
+class ScreeningRunIn(BaseModel):
+    top_k: int = Field(default=10, ge=1, le=100)
+    use_baselines: bool = True     
+
+
+class InterviewStartIn(BaseModel):
+    candidate_id: str
+    job_id: str
+    mode: str = "text"               # 'text' | 'voice'
+    max_questions: int = Field(default=6, ge=1, le=20)
+    seniority: str = "mid"           # C2: entry | mid | senior | lead
+
+
+class AnswerIn(BaseModel):
+    text: str
+    # C3 anti-cheat signals từ FE (nếu có)
+    duration_ms: Optional[int] = None     
+    paste_used: Optional[bool] = None    
+    word_count: Optional[int] = None
+
+
+class FuseIn(BaseModel):
+    alpha: Optional[float] = None   
+    beta: Optional[float] = None
+
+
+class OverrideIn(BaseModel):
+    score: float = Field(ge=0.0, le=1.0)
+    reason: str = ""
+    actor: str = "hr:anonymous"
+
+
+
+@app.get("/health")
+def health():
+    try:
+        _embedder.encode("health")
+    except Exception:
+        pass
+    try:
+        _stt.available()          
+    except Exception:
+        pass
+    return {
+        "ok": True,
+        "embedder": _embedder.backend,
+        "llm": _llm.backend,
+        "stt": _stt.backend or "unavailable",
+        "db": dbx.DB_PATH,
+    }
+
+
+class LLMConfigIn(BaseModel):
+    provider: str = "ollama"          # ollama | openai | lmstudio | vllm | gemini
+    model: Optional[str] = None
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None
+
+
+_KEY_REQUIRED = {"openai", "openrouter", "vllm", "gemini"}
+
+
+@app.get("/api/v1/llm/config")
+def get_llm_config():
+    """Đọc cấu hình LLM hiện tại — provider, backend thực tế, model."""
+    avail = _llm.available()
+    if _llm.provider in _KEY_REQUIRED and not _llm.api_key:
+        avail = False                    
+    return {
+        "provider": _llm.provider,
+        "backend": _llm.backend if avail else "rule",
+        "model": _llm.model,
+        "base_url": _llm.base_url,
+        "available": avail,
+        "needs_key": _llm.provider in _KEY_REQUIRED,
+        "providers": ["ollama", "openai", "lmstudio", "vllm", "openrouter", "gemini", "rule"],
+    }
+
+
+@app.get("/api/v1/llm/models")
+def list_llm_models():
+    """List model của provider hiện tại (để FE chọn)."""
+    return {"provider": _llm.provider, "models": _llm.list_models()}
+
+
+_PROVIDER_DEFAULTS = {
+    "ollama":    {"model": "qwen2.5:3b", "base_url": "http://localhost:11434"},
+    "lmstudio":  {"model": "local-model", "base_url": "http://localhost:1234/v1"},
+    "openai":    {"model": "gpt-4o-mini", "base_url": "https://api.openai.com/v1"},
+    "vllm":      {"model": "model-id", "base_url": "http://localhost:8001/v1"},
+    "openrouter":{"model": "model-id", "base_url": "https://openrouter.ai/api/v1"},
+    "gemini":    {"model": "gemini-1.5-flash", "base_url": ""},
+    "rule":      {"model": "", "base_url": ""},
+}
+
+
+@app.post("/api/v1/llm/config")
+def set_llm_config(body: LLMConfigIn):
+    """Đổi provider/model runtime — áp cho các agent mới (singleton _llm reset)."""
+    global _llm
+    d = _PROVIDER_DEFAULTS.get(body.provider, {})
+    _llm = LLM(provider=body.provider,
+               model=body.model or d.get("model") or _llm.model,
+               base_url=body.base_url or d.get("base_url") or _llm.base_url,
+               api_key=body.api_key or _llm.api_key)
+    return get_llm_config()
+
+
+@app.post("/api/v1/jobs", status_code=201)
+def create_job(body: JobIn):
+    with dbx.get_conn() as conn:
+        job_id = dbx.create_job(conn, body.title, body.description,
+                                body.required_skills, body.alpha, body.beta)
+        return dbx.get_job(conn, job_id)
+
+
+@app.get("/api/v1/jobs")
+def list_jobs(status: Optional[str] = None):
+    with dbx.get_conn() as conn:
+        return dbx.list_jobs(conn, status=status)
+
+
+@app.get("/api/v1/jobs/{job_id}")
+def get_job(job_id: str):
+    with dbx.get_conn() as conn:
+        job = dbx.get_job(conn, job_id)
+        if not job:
+            raise HTTPException(404, "job not found")
+        return job
+
+
+@app.get("/api/v1/candidates")
+def list_candidates():
+    """HR Dashboard: danh sách ứng viên (để chọn khi start interview)."""
+    with dbx.get_conn() as conn:
+        return dbx.list_candidates(conn)
+
+
+@app.get("/api/v1/interviews")
+def list_interviews(job_id: Optional[str] = None):
+    """HR Dashboard: phiên phỏng vấn kèm candidate/job/fusion flag."""
+    with dbx.get_conn() as conn:
+        return dbx.list_sessions(conn, job_id=job_id)
+
+
+@app.post("/api/v1/resumes", status_code=201)
+async def upload_resume(
+    file: UploadFile = File(...),
+    full_name: str = Form(""),
+    email: str = Form(""),
+    phone: str = Form(""),
+    job_id: Optional[str] = Form(None),
+):
+    """Nhận file CV -> parse -> PII removal -> clean -> lưu DB.
+
+    Trả về resume_id + các tầng text để debug. Nếu job_id != null thì CV được
+    gắn vào job đó (else ở pool chung).
+    """
+    if not file.filename:
+        raise HTTPException(400, "missing filename")
+    suffix = os.path.splitext(file.filename)[1].lower()
+    if detect_format("x" + suffix) is None:
+        raise HTTPException(415, f"unsupported file type: {suffix}")
+
+    tmp_path = None
+    try:
+        content = await file.read()
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tf:
+            tf.write(content)
+            tmp_path = tf.name
+
+        raw = extract_text(tmp_path)
+        if not raw.strip():
+            raise HTTPException(422, "could not extract text from file")
+
+        anonymized = _pii.remove_pii(raw)
+        cleaned = _cleaner.clean_text(anonymized)
+
+        with dbx.get_conn() as conn:
+            cid = dbx.create_candidate(conn, full_name, email, phone)
+            rid = dbx.create_resume(
+                conn, cid,
+                original_filename=file.filename,
+                file_format=suffix.lstrip("."),
+                raw_text=raw, anonymized_text=anonymized,
+                cleaned_text=cleaned, job_id=job_id,
+            )
+            resume = dbx.get_resume(conn, rid)
+            dbx.insert_audit(conn, actor="api", action="upload_resume",
+                             payload={"resume_id": rid, "filename": file.filename})
+        return {
+            "candidate_id": cid, "resume_id": rid,
+            "lengths": {"raw": len(raw), "anonymized": len(anonymized),
+                        "cleaned": len(cleaned)},
+            "preview": {k: (resume[k] or "")[:200] for k in
+                        ("raw_text", "anonymized_text", "cleaned_text")},
+        }
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
+@app.get("/api/v1/resumes")
+def list_resumes(job_id: Optional[str] = None):
+    with dbx.get_conn() as conn:
+        rows = dbx.list_resumes_for_job(conn, job_id=job_id)
+        for r in rows:
+            r["raw_len"] = len(r.pop("raw_text") or "")
+            r["anonymized_len"] = len(r.pop("anonymized_text") or "")
+            r["cleaned_len"] = len(r.pop("cleaned_text") or "")
+        return rows
+
+
+
+@app.post("/api/v1/screening/top-k/{job_id}")
+def run_screening(job_id: str, body: ScreeningRunIn):
+    with dbx.get_conn() as conn:
+        job = dbx.get_job(conn, job_id)
+        if not job:
+            raise HTTPException(404, "job not found")
+        resumes = dbx.list_resumes_for_job(conn, job_id=job_id)
+        if not resumes:
+            resumes = dbx.list_resumes_for_job(conn, job_id=None)
+        if not resumes:
+            raise HTTPException(400, "no resumes to screen — upload CV first")
+
+        df = pd.DataFrame([{
+            "ID": r["resume_id"],
+            "Resume_str": r["cleaned_text"] or r["anonymized_text"] or "",
+            "Category": r["original_filename"] or "cv",
+        } for r in resumes])
+        df = df[df["Resume_str"].str.len() > 0]
+        if df.empty:
+            raise HTTPException(400, "resumes have no text after cleaning")
+
+        jd_text = f"{job['title']}\n{job['description']}"
+        jd_skills = job["required_skills"] or ""
+
+        top = _greedy.rank_candidates(
+            df, job_description=jd_text, job_skills=jd_skills,
+            text_column="Resume_str", id_column="ID",
+            category_column="Category", top_k=body.top_k)
+
+        tfidf_map, kw_map = {}, {}
+        baselines_ran = False
+        if body.use_baselines:
+            baselines_ran = True
+            for r in _tfidf.rank_candidates(
+                    df, jd_text, text_column="Resume_str",
+                    id_column="ID", category_column="Category",
+                    top_k=len(df)):
+                tfidf_map[r["resume_id"]] = r["tfidf_score"]
+            for r in _keyword.rank_candidates(
+                    df, jd_skills or jd_text, text_column="Resume_str",
+                    id_column="ID", category_column="Category",
+                    top_k=len(df)):
+                kw_map[r["resume_id"]] = r["keyword_score"]
+
+        for res in top:
+            rid = res["resume_id"]
+            dbx.upsert_screening_result(
+                conn, job_id=job_id, resume_id=rid,
+                s_cv_tfidf=tfidf_map.get(rid) if baselines_ran else None,
+                s_cv_keyword=kw_map.get(rid) if baselines_ran else None,
+                s_cv_sbert=res["doc_sim"],
+                s_cv_greedy=res["skill_coverage"],
+                s_cv_final=res["s_cv"],
+                matched_skills=res["matched_skills"],
+                rank=res["rank"],
+            )
+        dbx.insert_audit(conn, actor="api", action="run_screening",
+                         payload={"job_id": job_id, "top_k": body.top_k,
+                                  "n_resumes": len(df)})
+        return {"job_id": job_id, "count": len(top), "results": top}
+
+
+@app.get("/api/v1/screening/{job_id}")
+def get_screening(job_id: str, top_k: Optional[int] = Query(None, ge=1)):
+    with dbx.get_conn() as conn:
+        return {"job_id": job_id,
+                "results": dbx.list_screening_for_job(conn, job_id, top_k=top_k)}
+
+def _session_or_404(session_id: str) -> Dict[str, Any]:
+    """Lấy session đang mở; F — nếu không có trong RAM (server restart) thì
+    thử khôi phục từ interview_sessions.state_json."""
+    sess = _ENGINES.get(session_id)
+    if sess:
+        return sess
+    with dbx.get_conn() as conn:
+        db_sess = dbx.get_session(conn, session_id)
+        if not db_sess:
+            raise HTTPException(404, "session not found")
+        if db_sess["status"] not in ("active", "pending", "flagged"):
+            raise HTTPException(404, "session not found or expired")
+        st_json = dbx.load_session_state(conn, session_id)
+        if not st_json:
+            raise HTTPException(404, "session expired (no persisted state)")
+        engine = InterviewEngine(llm=_llm)
+        st = new_state(session_id, st_json.get("jd_text", ""),
+                       st_json.get("cv_text", ""),
+                       jd_skills=st_json.get("jd_skills", []),
+                       max_questions=st_json.get("max_questions", 6))
+        st.update(st_json)  
+        sess = {
+            "engine": engine, "state": st,
+            "candidate_id": db_sess["candidate_id"], "job_id": db_sess["job_id"],
+            "mode": db_sess["mode"], "lock": asyncio.Lock(),
+            "flag_count": len([f for f in st.get("flags", [])]),
+            "restored": True,
+        }
+        _ENGINES[session_id] = sess
+        return sess
+
+
+@app.post("/api/v1/interview/start", status_code=201)
+def start_interview(body: InterviewStartIn):
+    with dbx.get_conn() as conn:
+        job = dbx.get_job(conn, body.job_id)
+        if not job:
+            raise HTTPException(404, "job not found")
+        cand = conn.execute(
+            "SELECT * FROM candidates WHERE candidate_id=?",
+            (body.candidate_id,)).fetchone()
+        if not cand:
+            raise HTTPException(404, "candidate not found")
+        r = conn.execute(
+            "SELECT * FROM resumes WHERE candidate_id=? AND (job_id=? OR job_id IS NULL)"
+            " ORDER BY created_at DESC LIMIT 1",
+            (body.candidate_id, body.job_id)).fetchone()
+        cv_text = (r["cleaned_text"] or r["anonymized_text"]) if r else ""
+        jd_skills = [s.strip() for s in (job["required_skills"] or "").split(",")
+                     if s.strip()]
+
+        session_id = dbx.create_session(conn, body.candidate_id, body.job_id,
+                                        mode=body.mode)
+        dbx.update_session_status(conn, session_id, "active", set_started=True)
+
+        engine = InterviewEngine(llm=_llm)
+        st = new_state(session_id,
+                       jd_text=f"{job['title']}\n{job['description']}",
+                       cv_text=cv_text, jd_skills=jd_skills,
+                       max_questions=body.max_questions,
+                       seniority=body.seniority)   # C2
+        q1 = engine.start(st)
+        _ENGINES[session_id] = {
+            "engine": engine, "state": st, "candidate_id": body.candidate_id,
+            "job_id": body.job_id, "mode": body.mode,
+            "lock": asyncio.Lock(),             
+            "flag_count": 0,                   
+        }
+        dbx.save_session_state(conn, session_id, st) 
+        dbx.insert_transcript(conn, session_id, 0, "agent", q1)
+        dbx.insert_audit(conn, session_id=session_id, actor="api",
+                         action="start_interview",
+                         payload={"mode": body.mode,
+                                  "max_questions": body.max_questions})
+        return {"session_id": session_id, "first_question": q1,
+                "max_questions": body.max_questions, "mode": body.mode}
+
+
+def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
+                    body: Optional[AnswerIn] = None) -> Dict[str, Any]:
+    """
+    Nạp câu trả lời vào engine -> persist transcript/evaluation/session status.
+    Dùng chung cho submit_answer (text) và submit_audio (STT->text).
+    MUST be called under sess["lock"] để tránh race khi audio+text cùng session.
+    """
+    st = sess["state"]
+    engine: InterviewEngine = sess["engine"]
+
+    result = engine.answer(st, text)
+    transcript = st["transcript"]
+
+    last_cand = next((t for t in reversed(transcript)
+                      if t.get("speaker") == "candidate"), None)
+    last_agent = transcript[-1] if transcript and transcript[-1].get("speaker") == "agent" else None
+
+    with dbx.get_conn() as conn:
+        if last_cand is not None:
+            tid = dbx.insert_transcript(
+                conn, session_id, last_cand["turn_index"], "candidate", text,
+                injection_flag=last_cand.get("injection_flag", False),
+                injection_reason=last_cand.get("injection_reason", ""))
+            if last_cand.get("scores") and not last_cand.get("injection_flag"):
+                dbx.insert_evaluation(conn, session_id, tid, last_cand["scores"])
+
+        nxt = result.get("next_question")
+        if nxt and last_agent is not None:
+            dbx.insert_transcript(conn, session_id, last_agent["turn_index"],
+                                  "agent", nxt)
+
+        if result["done"]:
+            dbx.update_session_status(conn, session_id, "completed",
+                                      set_ended=True)
+            dbx.insert_evaluation(conn, session_id, None,
+                                  {"s_interview": st.get("s_interview", 0.0),
+                                   "rationale": "session aggregate"})
+        if body.duration_ms is not None or body.paste_used:
+            flags = []
+            wc = body.word_count or len(body.text.split())
+            wpm = wc / (body.duration_ms / 60000.0) if body.duration_ms else None
+            if body.paste_used:
+                flags.append("paste")
+            if wpm and wpm > 120:         
+                flags.append("fast_typing")
+            if flags:
+                dbx.insert_audit(conn, session_id=session_id, actor="system",
+                                 action="anti_cheat",
+                                 payload={"flags": flags, "wpm": round(wpm or 0, 1),
+                                          "word_count": wc,
+                                          "duration_ms": body.duration_ms})
+        elif result["flagged"]:
+            sess["flag_count"] = sess.get("flag_count", 0) + 1
+            ftype = (last_cand or {}).get("injection_reason", "")
+            if "injection" in ftype.lower() or sess["flag_count"] >= 3:
+                dbx.update_session_status(conn, session_id, "flagged")
+            else:
+                dbx.update_session_status(conn, session_id, "active")
+        cheat_flags: List[str] = []
+        if body is not None and (body.duration_ms is not None or body.paste_used):
+            wc = body.word_count or len(text.split())
+            wpm = wc / (body.duration_ms / 60000.0) if body.duration_ms else None
+            if body.paste_used:
+                cheat_flags.append("paste")
+            if wpm and wpm > 120:          
+                cheat_flags.append("fast_typing")
+            if cheat_flags:
+                st.setdefault("flags", []).append(f"anti_cheat:{','.join(cheat_flags)}")
+                dbx.insert_audit(conn, session_id=session_id, actor="system",
+                                 action="anti_cheat",
+                                 payload={"flags": cheat_flags,
+                                          "wpm": round(wpm or 0, 1),
+                                          "word_count": wc,
+                                          "duration_ms": body.duration_ms})
+                result["anti_cheat"] = {
+                    "flags": cheat_flags,
+                    "wpm": round(wpm or 0, 1),
+                    "note": "suspicious input pattern — flagged for HR review",
+                }
+
+        dbx.save_session_state(conn, session_id, st)
+
+    return result
+
+
+@app.post("/api/v1/interview/{session_id}/answer")
+async def submit_answer(session_id: str, body: AnswerIn):
+    sess = _session_or_404(session_id)
+    async with sess["lock"]:
+        return await run_in_threadpool(_process_answer, session_id, sess, body.text, body)
+
+
+@app.post("/api/v1/interview/{session_id}/audio")
+async def submit_audio(session_id: str, file: UploadFile = File(...)):
+    """
+    Nhận audio chunk -> STT -> trả text -> đẩy qua pipeline trả lời.
+    STT chạy trong threadpool (blocking), state mutate dưới per-session lock.
+    Nếu STT offline -> 501 để FE fallback text-input.
+    """
+    sess = _session_or_404(session_id)
+    if not _stt.available():
+        raise HTTPException(501, "STT backend unavailable (faster-whisper/model missing)")
+    audio = await file.read()
+    text = await run_in_threadpool(_stt.transcribe, audio)
+    if not text.strip():
+        return {"text": "", "answer_result": None,
+                "note": "no speech detected"}
+    async with sess["lock"]:
+        result = await run_in_threadpool(_process_answer, session_id, sess, text)
+    return {"text": text, "answer_result": result}
+
+
+@app.get("/api/v1/interview/{session_id}/transcript")
+def get_transcript(session_id: str):
+    with dbx.get_conn() as conn:
+        sess = dbx.get_session(conn, session_id)
+        if not sess:
+            raise HTTPException(404, "session not found")
+        return {"session": sess,
+                "transcript": dbx.list_transcripts(conn, session_id),
+                "evaluations": dbx.list_evaluations(conn, session_id)}
+@app.post("/api/v1/fusion/{session_id}")
+def run_fusion(session_id: str, body: FuseIn):
+    """Tính S_Final = α·S_CV + β·S_Interview; ghi fusion_results + trả explain JSON."""
+    with dbx.get_conn() as conn:
+        sess = dbx.get_session(conn, session_id)
+        if not sess:
+            raise HTTPException(404, "session not found")
+        job = dbx.get_job(conn, sess["job_id"])
+        if not job:
+            raise HTTPException(404, "job missing")
+
+        alpha = body.alpha if body.alpha is not None else job["alpha_weight"]
+        beta = body.beta if body.beta is not None else job["beta_weight"]
+
+        scr = conn.execute(
+            "SELECT sr.* FROM screening_results sr JOIN resumes r ON r.resume_id=sr.resume_id"
+            " WHERE sr.job_id=? AND r.candidate_id=? ORDER BY sr.created_at DESC LIMIT 1",
+            (sess["job_id"], sess["candidate_id"])).fetchone()
+        s_cv = float(scr["s_cv_final"]) if scr else 0.0
+        s_interview = 0.0
+        if session_id in _ENGINES:
+            s_interview = float(_ENGINES[session_id]["state"].get("s_interview", 0.0))
+        else:
+            row = conn.execute(
+                "SELECT s_interview FROM evaluations WHERE session_id=?"
+                " AND transcript_id IS NULL ORDER BY created_at DESC LIMIT 1",
+                (session_id,)).fetchone()
+            if row and row["s_interview"] is not None:
+                s_interview = float(row["s_interview"])
+            else:
+                row2 = conn.execute(
+                    "SELECT AVG(s_interview) m FROM evaluations WHERE session_id=?"
+                    " AND transcript_id IS NOT NULL", (session_id,)).fetchone()
+                s_interview = float(row2["m"] or 0.0)
+
+        fusion = fuse_scores(s_cv, s_interview, alpha, beta)
+        dbx.upsert_fusion_result(
+            conn, session_id, fusion["s_cv"], fusion["s_interview"],
+            fusion["alpha"], fusion["beta"], fusion["s_final"],
+            fusion["delta_pct"], fusion["is_discrepancy_flag"])
+        dbx.insert_audit(conn, session_id=session_id, actor="api",
+                         action="run_fusion", payload=fusion)
+        matched = []
+        if scr:
+            matched = dbx._json_loads(scr["matched_skills"]) or []
+        turns = dbx.list_transcripts(conn, session_id)
+        if session_id in _ENGINES:
+            state_turns = _ENGINES[session_id]["state"].get("transcript", [])
+            score_map = {t["turn_index"]: t for t in state_turns}
+            for t in turns:
+                src = score_map.get(t["turn_index"])
+                if src:
+                    t["scores"] = src.get("scores")
+                    t["injection_reason"] = src.get("injection_reason")
+        explain = build_explainability(fusion, matched_skills=matched,
+                                       transcript_turns=turns,
+                                       screening_row=dict(scr) if scr else None)
+        return {"session_id": session_id, "fusion": fusion, "explain": explain}
+
+
+@app.get("/api/v1/fusion/{session_id}")
+def get_fusion(session_id: str):
+    with dbx.get_conn() as conn:
+        sess = dbx.get_session(conn, session_id)
+        if not sess:
+            raise HTTPException(404, "session not found")
+        fusion = dbx.get_fusion_for_session(conn, session_id)
+        if not fusion:
+            raise HTTPException(404, "fusion not computed — POST /fusion/{id} first")
+        turns = dbx.list_transcripts(conn, session_id)
+        explain = build_explainability(fusion, transcript_turns=turns)
+        return {"session_id": session_id, "fusion": fusion, "explain": explain}
+
+
+@app.post("/api/v1/fusion/{session_id}/override")
+def hr_override(session_id: str, body: OverrideIn):
+    """HR ghi đè điểm — cập nhật fusion_results + audit log (TASK-4.3/5.3)."""
+    with dbx.get_conn() as conn:
+        if not dbx.get_session(conn, session_id):
+            raise HTTPException(404, "session not found")
+        ok = dbx.apply_hr_override(conn, session_id, body.score, body.reason,
+                                   body.actor)
+        if not ok:
+            raise HTTPException(400, "no fusion row to override — run fusion first")
+        dbx.insert_audit(conn, session_id=session_id, actor=body.actor,
+                         action="override_score",
+                         payload={"score": body.score, "reason": body.reason})
+        return dbx.get_fusion_for_session(conn, session_id)
+@app.get("/api/v1/evaluations/{session_id}")
+def get_evaluation(session_id: str):
+    with dbx.get_conn() as conn:
+        sess = dbx.get_session(conn, session_id)
+        if not sess:
+            raise HTTPException(404, "session not found")
+        return {
+            "session": sess,
+            "transcript": dbx.list_transcripts(conn, session_id),
+            "evaluations": dbx.list_evaluations(conn, session_id),
+            "fusion": dbx.get_fusion_for_session(conn, session_id),
+            "audit": dbx.list_audit_for_session(conn, session_id),
+        }
+@app.get("/api/v1/status")
+def get_status():
+    """B6 — trạng thái + latency perkiraan từng service cho status page."""
+    import time
+    t0 = time.time()
+    db_ok = False
+    try:
+        with dbx.get_conn() as conn:
+            conn.execute("SELECT 1")
+        db_ok = True
+    except Exception:
+        pass
+    db_ms = round((time.time() - t0) * 1000, 1)
+
+    t0 = time.time()
+    llm_ok = _llm.available()
+    llm_ms = round((time.time() - t0) * 1000, 1)
+
+    t0 = time.time()
+    emb_ok = False
+    try:
+        _embedder.encode("ping")
+        emb_ok = True
+    except Exception:
+        pass
+    emb_ms = round((time.time() - t0) * 1000, 1)
+
+    t0 = time.time()
+    vs_ok = False
+    try:
+        from backend.app.rag.vector_store import get_store
+        vs_ok = get_store().available()
+    except Exception:
+        pass
+    vs_ms = round((time.time() - t0) * 1000, 1)
+
+    t0 = time.time()
+    stt_ok = _stt.available()
+    stt_ms = round((time.time() - t0) * 1000, 1)
+
+    with dbx.get_conn() as conn:
+        counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                  for t in ("jobs", "candidates", "resumes",
+                            "screening_results", "interview_sessions",
+                            "transcripts", "evaluations", "fusion_results")}
+
+    return {
+        "ok": db_ok and emb_ok,
+        "version": "0.5.0",
+        "services": [
+            {"name": "database", "ok": db_ok, "ms": db_ms},
+            {"name": "embedder", "ok": emb_ok, "ms": emb_ms, "backend": _embedder.backend},
+            {"name": "llm", "ok": llm_ok, "ms": llm_ms, "backend": _llm.backend,
+             "provider": _llm.provider, "model": _llm.model},
+            {"name": "vector_store", "ok": vs_ok, "ms": vs_ms},
+            {"name": "stt", "ok": stt_ok, "ms": stt_ms, "backend": _stt.backend or "none"},
+        ],
+        "counts": counts,
+        "sessions_ram": len(_ENGINES),
+    }
+@app.post("/api/v1/resumes/bulk")
+async def bulk_upload_resumes(
+    files: List[UploadFile] = File(...),
+    job_id: Optional[str] = Form(None),
+    name_prefix: str = Form(""),
+):
+    """R1 — upload nhiều CV 1 lần. Trả per-file kết quả (ok/fail + lý do)."""
+    results = []
+    with dbx.get_conn() as conn:
+        for f in files:
+            try:
+                suffix = os.path.splitext(f.filename or "")[1].lower()
+                if detect_format("x" + suffix) is None:
+                    results.append({"file": f.filename, "ok": False,
+                                    "reason": f"unsupported {suffix}"})
+                    continue
+                tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+                tmp.write(await f.read()); tmp.close()
+                raw = extract_text(tmp.name)
+                try:
+                    os.unlink(tmp.name)
+                except OSError:
+                    pass
+                if not raw.strip():
+                    results.append({"file": f.filename, "ok": False,
+                                    "reason": "empty text"})
+                    continue
+                anon = _pii.remove_pii(raw)
+                clean = _cleaner.clean_text(anon)
+                nm = f.filename.rsplit(".", 1)[0][:40]
+                cid = dbx.create_candidate(conn, name_prefix + nm,
+                                           f"{nm[:8]}@cv.local", "")
+                rid = dbx.create_resume(conn, cid, f.filename,
+                                        suffix.lstrip("."), raw, anon, clean,
+                                        job_id=job_id)
+                results.append({"file": f.filename, "ok": True,
+                                "resume_id": rid, "candidate_id": cid,
+                                "raw_len": len(raw)})
+            except Exception as e:
+                results.append({"file": f.filename, "ok": False,
+                                "reason": f"{type(e).__name__}: {e}"})
+        dbx.insert_audit(conn, actor="api", action="bulk_upload",
+                         payload={"n_files": len(files),
+                                  "n_ok": sum(r["ok"] for r in results)})
+    ok = sum(r["ok"] for r in results)
+    return {"uploaded": ok, "failed": len(results) - ok, "results": results}
+@app.get("/api/v1/evaluations/{session_id}/export")
+def export_evaluation(session_id: str, fmt: str = "json"):
+    """R4 — tải report đầy đủ (fusion + transcript + evals + audit + explain)
+    dạng JSON hoặc text/markdown cho báo cáo."""
+    with dbx.get_conn() as conn:
+        sess = dbx.get_session(conn, session_id)
+        if not sess:
+            raise HTTPException(404, "session not found")
+        ev = {
+            "session": sess,
+            "transcript": dbx.list_transcripts(conn, session_id),
+            "evaluations": dbx.list_evaluations(conn, session_id),
+            "fusion": dbx.get_fusion_for_session(conn, session_id),
+            "audit": dbx.list_audit_for_session(conn, session_id),
+        }
+    if fmt == "md":
+        f = ev["fusion"] or {}
+        lines = [
+            f"# Interview Report — {sess['session_id'][:8]}",
+            f"candidate={sess.get('candidate_id','?')[:8]} job={sess.get('job_id','?')[:8]}",
+            f"status={sess['status']} mode={sess['mode']}",
+            "",
+            "## Fusion",
+            f"s_cv={f.get('s_cv')} s_interview={f.get('s_interview')} "
+            f"s_final={f.get('s_final')} Δ={f.get('delta_pct')}% "
+            f"flag={f.get('is_discrepancy_flag')}",
+            "",
+            "## Transcript",
+        ]
+        for t in ev["transcript"]:
+            tag = "🚩" if t["injection_flag"] else ("AGENT" if t["speaker"] == "agent" else "CAND")
+            lines.append(f"[{tag}#{t['turn_index']}] {t['content']}")
+        from fastapi.responses import PlainTextResponse
+        return PlainTextResponse("\n".join(lines),
+                                 media_type="text/markdown")
+    return ev
+class InterviewStartInExt(InterviewStartIn):
+    seniority: str = "mid"            # entry | mid | senior | lead
+class TestIn(BaseModel):
+    input: str = ""                 
+    params: Dict[str, Any] = {}
+
+
+_TEST_MODULES = [
+    "parse", "pii", "clean", "skills", "embed",
+    "greedy", "interviewer", "inspector", "evaluator",
+    "llm", "stt", "fusion", "full_pipeline",
+]
+
+
+def _res(ok: bool, module: str, output: Any, note: str = "") -> Dict[str, Any]:
+    return {"module": module, "ok": ok, "output": output, "note": note}
+
+
+@app.get("/api/v1/test/modules")
+def list_test_modules():
+    """Các module có thể test trong Test Mode."""
+    return {"modules": _TEST_MODULES}
+
+
+@app.post("/api/v1/test/{module}")
+def run_test(module: str, body: TestIn):
+    """Chạy 1 module độc lập trên input để kiểm chứng (Tính năng 1).
+
+    - parse: input=đường dẫn file -> raw text len + preview
+    - pii:   input=text -> anonymized preview + số ký tự che
+    - clean: input=text -> cleaned_text preview
+    - skills:input=text -> canonical skills trích được
+    - embed: input=text -> embedding dim + backend
+    - greedy:input=text CV, params={jd_skills} -> matched_skills + coverage
+    - interviewer: params={jd_text, jd_skills, cv_text} -> câu hỏi sinh ra
+    - inspector: input=text -> {flag, type, reason, layer}
+    - evaluator: input=text, params={question,jd_skills} -> 4 tiêu chí
+    - llm:   params={system,user} -> response + backend
+    - stt:   params={sample_rate} -> trạng thái + transcribe silence
+    - fusion:params={s_cv,s_interview,alpha,beta} -> S_Final + flag
+    - full_pipeline: input=text CV -> parse->pii->clean->skills->embed->greedy
+    """
+    inp = body.input or ""
+    p = body.params or {}
+
+    try:
+        if module == "parse":
+            from backend.app.parser.file_parser import extract_text, detect_format
+            fmt = detect_format(inp)
+            if not fmt:
+                return _res(False, module, None, "format không hỗ trợ hoặc thiếu đường dẫn")
+            txt = extract_text(inp)
+            return _res(bool(txt.strip()), module,
+                        {"format": fmt, "len": len(txt), "preview": txt[:300]})
+
+        if module == "pii":
+            out = _pii.remove_pii(inp)
+            return _res(len(out) < len(inp), module,
+                        {"preview": out[:300], "removed_chars": len(inp) - len(out)})
+
+        if module == "clean":
+            out = _cleaner.clean_text(inp)
+            return _res(bool(out), module, {"preview": out[:300], "len": len(out)})
+
+        if module == "skills":
+            from backend.app.rag.skills_vocab import extract_skills
+            skills = extract_skills(inp)
+            return _res(True, module, {"skills": skills, "count": len(skills)})
+
+        if module == "embed":
+            v = _embedder.encode(inp or "test")
+            return _res(True, module,
+                        {"backend": _embedder.backend, "dim": int(v.shape[-1])})
+
+        if module == "greedy":
+            jd_skills = p.get("jd_skills") or "Spark, SQL, ETL"
+            jd_text = p.get("jd_text") or "Data Engineer with " + jd_skills
+            df = pd.DataFrame([{"ID": "test", "Resume_str": inp, "Category": "test"}])
+            res = _greedy.rank_candidates(
+                df, jd_text, job_skills=jd_skills, top_k=1,
+                text_column="Resume_str", id_column="ID", category_column="Category")
+            return _res(bool(res), module, res[0] if res else {"matched": []})
+
+        if module == "interviewer":
+            from backend.app.agents.interviewer import InterviewerAgent
+            from backend.app.agents.state import new_state
+            ag = InterviewerAgent(llm=_llm)
+            st = new_state("t", p.get("jd_text", "Data Engineer"),
+                           inp or p.get("cv_text", ""),
+                           jd_skills=p.get("jd_skills", ["Spark", "SQL"]).split(",") if isinstance(p.get("jd_skills"), str) else p.get("jd_skills", ["Spark", "SQL"]))
+            q = ag.generate(st)
+            return _res(bool(q), module, {"question": q, "backend": _llm.backend})
+
+        if module == "inspector":
+            from backend.app.agents.inspector import InspectorAgent
+            ins = InspectorAgent(llm=_llm, use_llm=_llm.available())
+            v = ins.inspect(inp)
+            return _res(True, module, v)
+
+        if module == "evaluator":
+            from backend.app.agents.evaluator import EvaluatorAgent
+            ev = EvaluatorAgent(llm=_llm, use_llm=_llm.available())
+            s = ev.score(p.get("question", "Tell me about your experience."),
+                         inp, p.get("jd_skills", []))
+            return _res(True, module, s)
+
+        if module == "llm":
+            system = p.get("system", "You are helpful.")
+            user = p.get("user", "Say OK.")
+            out = _llm.chat(system, user, max_tokens=60)
+            return _res(bool(out), module,
+                        {"backend": _llm.backend, "provider": _llm.provider,
+                         "model": _llm.model, "response": out[:300]})
+
+        if module == "stt":
+            avail = _stt.available()
+            import numpy as np
+            txt = _stt.transcribe(np.zeros(16000, dtype=np.float32)) if avail else None
+            return _res(avail, module,
+                        {"backend": _stt.backend or "none",
+                         "model": _stt.model_size, "silence_out": txt},
+                        note="STT offline -> voice endpoint trả 501" if not avail else "")
+
+        if module == "fusion":
+            f = fuse_scores(float(p.get("s_cv", 0.7)),
+                            float(p.get("s_interview", 0.5)),
+                            float(p.get("alpha", 0.6)),
+                            float(p.get("beta", 0.4)))
+            return _res(True, module, f)
+
+        if module == "full_pipeline":
+            from backend.app.rag.skills_vocab import extract_skills
+            raw = inp
+            anon = _pii.remove_pii(raw)
+            clean = _cleaner.clean_text(anon)
+            skills = extract_skills(clean)
+            emb = _embedder.encode(clean or "x")
+            return _res(True, module, {
+                "raw_len": len(raw), "anon_len": len(anon),
+                "clean_len": len(clean), "skills": skills,
+                "emb_dim": int(emb.shape[-1]), "emb_backend": _embedder.backend})
+
+        return _res(False, module, None,
+                    f"module '{module}' không tồn tại — xem /api/v1/test/modules")
+    except Exception as e:
+        return _res(False, module, None, f"{type(e).__name__}: {e}")
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("backend.app.main:app", host="0.0.0.0",
+                port=int(os.environ.get("HR_API_PORT", "8000")), reload=True)

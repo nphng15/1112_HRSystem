@@ -1,0 +1,32 @@
+No.	Task Name	Template	Sub Task Name	Priority	In Charge	Start Date	End Date
+1	Literature Review	Survey Template	  • AI Hiring with LLMs: A Context-Aware and Explainable Multi-AgentFramework for Resume Screening
+  • Human and LLM-Based Resume Matching: An Observational Study
+  • Sentence-BERT Sentence Embeddings using Siamese BERT-Networks		@Tri An Nguyễn 
+@Trần Nam Phong  		
+2	Dataset Exploration	Dataset Template	  • Thu thập tập dữ liệu Resume Dataset & Data Science Job Posting (Kaggle) 
+  • Viết script tiền xử lý: làm sạch, loại bỏ stopwords, lemmatization 
+  • Xây dựng hàm ẩn danh hóa thông tin cá nhân (PII Removal) 
+  • Xây dựng pipeline TF-IDF + Cosine Similarity làm baseline đối chứng		@Tri An Nguyễn 		
+3	Module 1: Semantic Matching	Model Template	  • Tích hợp Sentence-BERT (all-MiniLM-L6-v2) tạo vector nhúng dày đặc 
+  • Cài đặt thuật toán Greedy One-to-One Matching kết hợp Cosine 
+  • Xây dựng hàm ranking trích xuất Top-K ứng viên phù hợp 
+  • Đóng gói thành API endpoint cho Module 1		@Tri An Nguyễn 		
+4	Module 2: STT & Audio Pipeline	Software Task	  • Tích hợp WhisperX/Faster-Whisper xử lý speech-to-text theo thời gian thực 
+  • Thiết lập cơ chế xóa buffer âm thanh sau khi chép lời (bảo vệ quyền riêng tư)
+  • Kiểm thử độ trễ của luồng transcript		@Trần Nam Phong  		
+5	Module 2: Multi-Agent Core	Model Template	  • Thiết kế System Prompts cho 3 Agent (LangChain)  
+  • Kiểm thử chống Prompt Injection và đánh giá luồng đối thoại		@Tri An Nguyễn 		
+3	Backend API & Data Fusion	Software Task	  • Xây dựng RESTful API với FastAPI tích hợp Module 1 và 2 
+  • Cài đặt thuật toán dung hợp điểm
+  •  Cài đặt logic bẫy lệch pha kích hoạt cờ cảnh báo 
+  • Thiết kế cấu trúc JSON giải trình căn cứ chấm điểm		@Trần Nam Phong  		
+6	Frontend Web Application	Software Task	  • Xây dựng Dashboard cho HR: xem Top-K, điều chỉnh, xem cảnh báo lệch pha 
+  • Thiết kế UI phòng phỏng vấn trực tuyến cho ứng viên (tương tác giọng nói/chữ)
+  •  Xây dựng giao diện Fallback UI: HR đọc transcript và ghi đè kết quả AI
+  •  Kết nối API Backend hoàn thiện End-to-End flow		@Trần Nam Phong  		
+7	Scientific Evaluation	Knowledge Template	  • Chạy thực nghiệm Baseline Comparison: SBERT vs. TF-IDF vs. Keyword 
+  • Tính toán và vẽ biểu đồ chỉ số Precision@10, Recall@10
+  •  Thực hiện Ablation Study: bật/tắt Inspector Agent để đo tỷ lệ chặn gian lận 
+  • Viết báo cáo phân tích lỗi (Error Analysis)		@Tri An Nguyễn
+@Trần Nam Phong   		
+8	Thesis Writing	Draft Academic	Viết quyển báo cáo				

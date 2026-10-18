@@ -1,0 +1,59 @@
+# Smart Recruitment Ecosystem — chạy 1 lệnh: docker compose up --build
+# Services:
+#   backend  FastAPI + Module 1/2          -> :8000
+#   frontend Next.js HR Dashboard          -> :3000
+#   ollama   (optional) SLM qwen2.5:3b     -> :11434 (profile "llm")
+
+services:
+  backend:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.backend
+    container_name: hr-backend
+    ports:
+      - "8000:8000"
+    environment:
+      HR_DB_PATH: /app/data/hr_system.db
+      HR_CORS_ORIGINS: http://localhost:3000,http://frontend:3000
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://localhost:11434}
+      HR_WHISPER_MODEL: ${HR_WHISPER_MODEL:-base}
+    volumes:
+      - hr_data:/app/data                  # SQLite persist
+      - ../data:/app/data_host:ro          # (optional) mount data mẫu
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.frontend
+    container_name: hr-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # --- optional: Ollama SLM trong cùng compose (profile llm) ---
+  ollama:
+    image: ollama/ollama:latest
+    container_name: hr-ollama
+    profiles: ["llm"]                      # chỉ chạy khi --profile llm
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_models:/root/.ollama
+    restart: unless-stopped
+    # Sau khi up: docker exec hr-ollama ollama pull qwen2.5:3b
+
+volumes:
+  hr_data:
+  ollama_models:

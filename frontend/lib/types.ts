@@ -1,0 +1,157 @@
+// Pydantic → TS types cho HR System API (mirror backend/app/main.py schemas)
+
+export interface Job {
+  job_id: string;
+  title: string;
+  description: string;
+  required_skills?: string;
+  alpha_weight: number;
+  beta_weight: number;
+  status: "open" | "closed" | "draft";
+  created_at: string;
+}
+
+export interface Candidate {
+  candidate_id: string;
+  full_name?: string;
+  email?: string;
+  phone?: string;
+  created_at: string;
+}
+
+export interface ResumeListItem {
+  resume_id: string;
+  candidate_id: string;
+  job_id?: string;
+  original_filename?: string;
+  file_format?: string;
+  raw_len: number;
+  anonymized_len: number;
+  cleaned_len: number;
+  created_at: string;
+}
+
+export interface ScreeningResult {
+  resume_id: string;
+  category: string;
+  doc_sim: number;
+  skill_coverage: number;
+  s_cv: number;
+  rank: number;
+  matched_skills: MatchedSkill[];
+  n_matched: number;
+  n_jd_skills: number;
+  // khi đọc từ DB:
+  s_cv_tfidf?: number | null;
+  s_cv_keyword?: number | null;
+  s_cv_sbert?: number;
+  s_cv_greedy?: number;
+  s_cv_final?: number;
+  full_name?: string;
+  email?: string;
+  original_filename?: string;
+}
+
+export interface MatchedSkill {
+  jd_skill: string;
+  cv_skill: string;
+  similarity: number;
+}
+
+export interface Transcript {
+  transcript_id: string;
+  session_id: string;
+  turn_index: number;
+  speaker: "agent" | "candidate";
+  content: string;
+  injection_flag: boolean;
+  injection_reason?: string;
+  created_at: string;
+  scores?: Record<string, number> | null;
+}
+
+export interface Evaluation {
+  evaluation_id: string;
+  transcript_id?: string;
+  session_id: string;
+  relevance?: number;
+  completeness?: number;
+  coherence?: number;
+  accuracy?: number;
+  s_interview?: number;
+  rationale?: string;
+  created_at: string;
+}
+
+export interface FusionResult {
+  fusion_id: string;
+  session_id: string;
+  s_cv: number;
+  s_interview: number;
+  alpha: number;
+  beta: number;
+  s_final: number;
+  delta_pct: number;
+  is_discrepancy_flag: boolean;
+  hr_override_score?: number | null;
+  hr_override_reason?: string;
+  hr_overridden_by?: string;
+  created_at: string;
+}
+
+export interface InterviewSession {
+  session_id: string;
+  candidate_id: string;
+  job_id: string;
+  status: "pending" | "active" | "completed" | "flagged" | "aborted";
+  mode: "voice" | "text";
+  started_at?: string;
+  ended_at?: string;
+  created_at: string;
+  // join fields:
+  full_name?: string;
+  email?: string;
+  job_title?: string;
+  s_final?: number;
+  is_discrepancy_flag?: boolean;
+}
+
+export interface Explainability {
+  component_scores: {
+    s_cv: number;
+    s_interview: number;
+    s_final: number;
+    delta_pct: number;
+    is_discrepancy_flag: boolean;
+  };
+  weights: { alpha: number; beta: number };
+  screening_breakdown?: Record<string, number | null>;
+  evidence: {
+    cv_skills: MatchedSkill[];
+    interview_turns: Array<{
+      turn_index: number;
+      answer_excerpt: string;
+      injection_flag: boolean;
+      injection_reason?: string;
+      scores?: Record<string, number>;
+      rationale?: string;
+    }>;
+  };
+  rationale: string;
+}
+
+export interface Health {
+  ok: boolean;
+  embedder: string;
+  llm: string;
+  stt: string;
+  db: string;
+}
+
+export interface AnswerResult {
+  flagged: boolean;
+  flag_type: string;
+  done: boolean;
+  next_question?: string | null;
+  s_interview: number;
+}

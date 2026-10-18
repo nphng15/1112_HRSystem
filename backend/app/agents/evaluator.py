@@ -1,0 +1,81 @@
+from typing import Dict, Optional, List
+
+from backend.app.agents.prompts import EVALUATOR_PROMPT
+from backend.app.agents.llm import LLM
+
+
+_CRITERIA = ("relevance", "completeness", "coherence", "accuracy")
+
+
+def _clamp01(x) -> float:
+    try:
+        return max(0.0, min(1.0, float(x)))
+    except Exception:
+        return 0.0
+
+
+class EvaluatorAgent:
+    def __init__(self, llm: Optional[LLM] = None, use_llm: bool = True):
+        self.llm = llm or LLM()
+        self.use_llm = use_llm
+
+    def _heuristic_score(self, question: str, answer: str, jd_skills: List[str]) -> Dict:
+        """Chấm điểm offline theo heuristics — chỉ để demo/test, không dùng kết luận."""
+        ans = answer or ""
+        words = ans.split()
+        n = len(words)
+        ans_low = ans.lower()
+
+        q_toks = {t.strip("?.,").lower() for t in question.split() if len(t) > 3}
+        a_toks = set(w.lower() for w in words)
+        q_overlap = len(q_toks & a_toks) / max(1, len(q_toks))
+        skill_hits = sum(1 for s in jd_skills if s.lower() in ans_low)
+        relevance = _clamp01(0.4 * q_overlap + 0.6 * min(skill_hits / 3, 1.0))
+
+        has_num = any(ch.isdigit() for ch in ans)
+        completeness = _clamp01(min(n / 60.0, 1.0) * (0.8 + 0.2 * has_num))
+
+        import re as _re
+        sentences = [s for s in _re.split(r'[.!?]+', ans) if s.strip()]
+        coherence = _clamp01(0.4 + 0.15 * min(len(sentences), 4))
+
+        accuracy = 0.5 if n >= 8 else _clamp01(n / 16.0)
+
+        s = round((relevance + completeness + coherence + accuracy) / 4.0, 4)
+        return {
+            "relevance": round(relevance, 4),
+            "completeness": round(completeness, 4),
+            "coherence": round(coherence, 4),
+            "accuracy": round(accuracy, 4),
+            "s_interview": s,
+            "rationale": f"heuristic: {n} words, {skill_hits} jd-skill hits",
+            "source": "heuristic",
+        }
+
+    def score(self, question: str, answer: str, jd_skills: Optional[List[str]] = None) -> Dict:
+
+        jd_skills = jd_skills or []
+        if not (answer and answer.strip()):
+            return {**{c: 0.0 for c in _CRITERIA}, "s_interview": 0.0,
+                    "rationale": "empty answer", "source": "rule"}
+
+        if self.use_llm and self.llm.available():
+            prompt = EVALUATOR_PROMPT.format(
+                question=question, answer=answer, jd_skills=", ".join(jd_skills)[:300])
+            out = self.llm.chat(prompt, "Score the answer now.", temperature=0.0, max_tokens=150)
+            data = self.llm.parse_json(out)
+            if data:
+                scores = {c: round(_clamp01(data.get(c, 0.0)), 4) for c in _CRITERIA}
+                s = round(sum(scores.values()) / 4.0, 4)
+                return {**scores, "s_interview": s,
+                        "rationale": str(data.get("rationale", ""))[:300],
+                        "source": "llm"}
+
+        return self._heuristic_score(question, answer, jd_skills)
+
+
+if __name__ == "__main__":
+    ev = EvaluatorAgent(llm=LLM(), use_llm=False)
+    print(ev.score("Describe your Spark experience.",
+                   "I built a Spark ETL pipeline processing 2TB/day, cut cost 30%.",
+                   ["Spark", "ETL"]))
