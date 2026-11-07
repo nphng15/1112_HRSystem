@@ -59,6 +59,9 @@ class JobIn(BaseModel):
     title: str
     description: str
     required_skills: str = ""
+    must_have_skills: str = ""      # B: bắt buộc (hỏi trước)
+    nice_to_have: str = ""          # B: thêm (hỏi sau)
+    company_context: str = ""       # B: văn hóa/đội nhóm/phúc lợi công ty
     alpha: float = 0.5
     beta: float = 0.5
 
@@ -174,8 +177,22 @@ def set_llm_config(body: LLMConfigIn):
 @app.post("/api/v1/jobs", status_code=201)
 def create_job(body: JobIn):
     with dbx.get_conn() as conn:
-        job_id = dbx.create_job(conn, body.title, body.description,
-                                body.required_skills, body.alpha, body.beta)
+        job_id = dbx.create_job(
+            conn, body.title, body.description,
+            body.required_skills, body.alpha, body.beta,
+            must_have_skills=body.must_have_skills,
+            nice_to_have=body.nice_to_have,
+            company_context=body.company_context)
+        # B — index company_context vào VectorStore để interviewer retrieve
+        try:
+            from backend.app.rag.vector_store import get_store
+            vs = get_store()
+            if body.company_context and vs.available():
+                emb = _embedder.encode(body.company_context)
+                vs.upsert_resume(f"job_ctx:{job_id}", emb,
+                                 {"type": "job_context", "job_id": job_id})
+        except Exception:
+            pass   # vector index là nice-to-have, không chặn tạo job
         return dbx.get_job(conn, job_id)
 
 
@@ -280,66 +297,120 @@ def list_resumes(job_id: Optional[str] = None):
 
 
 
+# B2 — screening chạy nền (tránh timeout khi pool lớn / model nặng)
+_SCREENING_JOBS: Dict[str, Dict[str, Any]] = {}
+
+
+def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
+    """Worker nền — encode CV 1 lần (cache embedding_vector) rồi match + persist."""
+    _SCREENING_JOBS[run_id] = {"status": "running", "job_id": job_id,
+                               "started": __import__("time").time()}
+    try:
+        import json as _json
+        with dbx.get_conn() as conn:
+            job = dbx.get_job(conn, job_id)
+            resumes = dbx.list_resumes_for_job(conn, job_id=job_id)
+            if not resumes:
+                resumes = dbx.list_resumes_for_job(conn, job_id=None)
+            if not resumes:
+                _SCREENING_JOBS[run_id].update(
+                    status="error", note="no resumes")
+                return
+
+            df = pd.DataFrame([{
+                "ID": r["resume_id"],
+                "Resume_str": r["cleaned_text"] or r["anonymized_text"] or "",
+                "Category": r["original_filename"] or "cv",
+            } for r in resumes])
+            df = df[df["Resume_str"].str.len() > 0]
+            if df.empty:
+                _SCREENING_JOBS[run_id].update(
+                    status="error", note="resumes empty after cleaning")
+                return
+
+            jd_text = f"{job['title']}\n{job['description']}"
+            jd_skills = job["required_skills"] or ""
+
+            # Cache embedding per CV: encode 1 lần, lưu DB, upsert VectorStore
+            _SCREENING_JOBS[run_id]["note"] = "embedding..."
+            texts = df["Resume_str"].tolist()
+            embs = _embedder.encode(texts)
+            id2emb = {rid: e for rid, e in zip(df["ID"].tolist(), embs)}
+            try:
+                from backend.app.rag.vector_store import get_store
+                vs = get_store()
+                for rid, e in id2emb.items():
+                    dbx.update_resume_embedding(
+                        conn, rid, _json.dumps(np.asarray(e).tolist()))
+                    if vs.available():
+                        vs.upsert_resume(rid, np.asarray(e, np.float32),
+                                         {"type": "cv"})
+            except Exception:
+                pass
+
+            _SCREENING_JOBS[run_id]["note"] = "matching..."
+            top = _greedy.rank_candidates(
+                df, job_description=jd_text, job_skills=jd_skills,
+                text_column="Resume_str", id_column="ID",
+                category_column="Category", top_k=body.top_k)
+
+            tfidf_map, kw_map = {}, {}
+            baselines_ran = False
+            if body.use_baselines:
+                baselines_ran = True
+                for r in _tfidf.rank_candidates(
+                        df, jd_text, text_column="Resume_str",
+                        id_column="ID", category_column="Category",
+                        top_k=len(df)):
+                    tfidf_map[r["resume_id"]] = r["tfidf_score"]
+                for r in _keyword.rank_candidates(
+                        df, jd_skills or jd_text, text_column="Resume_str",
+                        id_column="ID", category_column="Category",
+                        top_k=len(df)):
+                    kw_map[r["resume_id"]] = r["keyword_score"]
+
+            for res in top:
+                rid = res["resume_id"]
+                dbx.upsert_screening_result(
+                    conn, job_id=job_id, resume_id=rid,
+                    s_cv_tfidf=tfidf_map.get(rid) if baselines_ran else None,
+                    s_cv_keyword=kw_map.get(rid) if baselines_ran else None,
+                    s_cv_sbert=res["doc_sim"],
+                    s_cv_greedy=res["skill_coverage"],
+                    s_cv_final=res["s_cv"],
+                    matched_skills=res["matched_skills"],
+                    rank=res["rank"],
+                )
+            dbx.insert_audit(conn, actor="api", action="run_screening",
+                             payload={"job_id": job_id, "top_k": body.top_k,
+                                      "n_resumes": len(df), "async": True})
+        _SCREENING_JOBS[run_id].update(status="done", count=len(top),
+                                       results=top)
+    except Exception as e:
+        _SCREENING_JOBS[run_id].update(status="error",
+                                       note=f"{type(e).__name__}: {e}")
+
+
 @app.post("/api/v1/screening/top-k/{job_id}")
-def run_screening(job_id: str, body: ScreeningRunIn):
+async def run_screening(job_id: str, body: ScreeningRunIn):
+    """B2 — screening chạy nền; trả run_id ngay để poll /screening/run/{id}."""
     with dbx.get_conn() as conn:
-        job = dbx.get_job(conn, job_id)
-        if not job:
+        if not dbx.get_job(conn, job_id):
             raise HTTPException(404, "job not found")
-        resumes = dbx.list_resumes_for_job(conn, job_id=job_id)
-        if not resumes:
-            resumes = dbx.list_resumes_for_job(conn, job_id=None)
-        if not resumes:
-            raise HTTPException(400, "no resumes to screen — upload CV first")
+    run_id = dbx._new_id()
+    _SCREENING_JOBS[run_id] = {"status": "queued", "job_id": job_id}
+    asyncio.get_event_loop().run_in_executor(
+        None, _do_screening, run_id, job_id, body)
+    return {"run_id": run_id, "job_id": job_id, "status": "queued"}
 
-        df = pd.DataFrame([{
-            "ID": r["resume_id"],
-            "Resume_str": r["cleaned_text"] or r["anonymized_text"] or "",
-            "Category": r["original_filename"] or "cv",
-        } for r in resumes])
-        df = df[df["Resume_str"].str.len() > 0]
-        if df.empty:
-            raise HTTPException(400, "resumes have no text after cleaning")
 
-        jd_text = f"{job['title']}\n{job['description']}"
-        jd_skills = job["required_skills"] or ""
-
-        top = _greedy.rank_candidates(
-            df, job_description=jd_text, job_skills=jd_skills,
-            text_column="Resume_str", id_column="ID",
-            category_column="Category", top_k=body.top_k)
-
-        tfidf_map, kw_map = {}, {}
-        baselines_ran = False
-        if body.use_baselines:
-            baselines_ran = True
-            for r in _tfidf.rank_candidates(
-                    df, jd_text, text_column="Resume_str",
-                    id_column="ID", category_column="Category",
-                    top_k=len(df)):
-                tfidf_map[r["resume_id"]] = r["tfidf_score"]
-            for r in _keyword.rank_candidates(
-                    df, jd_skills or jd_text, text_column="Resume_str",
-                    id_column="ID", category_column="Category",
-                    top_k=len(df)):
-                kw_map[r["resume_id"]] = r["keyword_score"]
-
-        for res in top:
-            rid = res["resume_id"]
-            dbx.upsert_screening_result(
-                conn, job_id=job_id, resume_id=rid,
-                s_cv_tfidf=tfidf_map.get(rid) if baselines_ran else None,
-                s_cv_keyword=kw_map.get(rid) if baselines_ran else None,
-                s_cv_sbert=res["doc_sim"],
-                s_cv_greedy=res["skill_coverage"],
-                s_cv_final=res["s_cv"],
-                matched_skills=res["matched_skills"],
-                rank=res["rank"],
-            )
-        dbx.insert_audit(conn, actor="api", action="run_screening",
-                         payload={"job_id": job_id, "top_k": body.top_k,
-                                  "n_resumes": len(df)})
-        return {"job_id": job_id, "count": len(top), "results": top}
+@app.get("/api/v1/screening/run/{run_id}")
+def get_screening_run(run_id: str):
+    """Poll trạng thái screening nền."""
+    st = _SCREENING_JOBS.get(run_id)
+    if not st:
+        raise HTTPException(404, "run_id not found")
+    return {"run_id": run_id, **st}
 
 
 @app.get("/api/v1/screening/{job_id}")
@@ -404,11 +475,18 @@ def start_interview(body: InterviewStartIn):
         dbx.update_session_status(conn, session_id, "active", set_started=True)
 
         engine = InterviewEngine(llm=_llm)
+        # B — must_have/nice_to_have tách từ job fields
+        must = [s.strip() for s in (job.get("must_have_skills") or "").split(",")
+                if s.strip()]
+        nice = [s.strip() for s in (job.get("nice_to_have") or "").split(",")
+                if s.strip()]
         st = new_state(session_id,
                        jd_text=f"{job['title']}\n{job['description']}",
                        cv_text=cv_text, jd_skills=jd_skills,
                        max_questions=body.max_questions,
-                       seniority=body.seniority)   # C2
+                       seniority=body.seniority,   # C2
+                       company_context=job.get("company_context") or "",
+                       must_have=must, nice_to_have=nice)
         q1 = engine.start(st)
         _ENGINES[session_id] = {
             "engine": engine, "state": st, "candidate_id": body.candidate_id,

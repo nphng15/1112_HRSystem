@@ -32,15 +32,19 @@ class InterviewerAgent:
         self._asked: set = set()
 
     def _fallback_question(self, state: InterviewState) -> str:
-        """Sinh câu hỏi theo template khi LLM offline — chọn skill chưa xuất hiện trong transcript."""
-        skills = state.get("jd_skills") or ["the role"]
+        """Sinh câu hỏi theo template khi LLM offline — B: ưu tiên must_have trước."""
         asked = set()
         for t in state.get("transcript", []):
             if t.get("speaker") == "agent":
-                for s in skills:
+                for s in (state.get("jd_skills") or []):
                     if s.lower() in t.get("content", "").lower():
                         asked.add(s.lower())
-        pool = [s for s in skills if s.lower() not in asked] or skills
+        # B: ưu tiên must_have trước, rồi jd_skills, rồi nice_to_have
+        ordered = (state.get("must_have") or []) + \
+                  [s for s in (state.get("jd_skills") or [])
+                   if s not in (state.get("must_have") or [])] + \
+                  (state.get("nice_to_have") or [])
+        pool = [s for s in ordered if s.lower() not in asked] or ordered or ["the role"]
         skill = random.choice(pool)
         tmpl = random.choice(_OPEN_TEMPLATES)
         return tmpl.format(skill=skill)
@@ -65,6 +69,9 @@ class InterviewerAgent:
                 jd_skills=", ".join(state.get("jd_skills") or [])[:300],
                 cv_summary=state.get("cv_text", "")[:400],
                 seniority=state.get("seniority", "mid"),   # C2
+                must_have=", ".join(state.get("must_have") or []),        # B
+                nice_to_have=", ".join(state.get("nice_to_have") or []),  # B
+                company_context=state.get("company_context", "")[:400],   # B
                 history=_history_text(transcript),
             )
             out = self.llm.chat(prompt, "Generate the next interview question.",

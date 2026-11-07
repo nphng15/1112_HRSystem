@@ -31,11 +31,16 @@ class InterviewState(TypedDict, total=False):
     done: bool
     max_questions: int
     seniority: str            # C2: entry | mid | senior | lead
+    company_context: str       # B: văn hóa/đội nhóm/phúc lợi công ty
+    must_have: List[str]       # B: kỹ năng bắt buộc — hỏi trước
+    nice_to_have: List[str]    # B: kỹ năng thêm — hỏi sau
 
 
 def new_state(session_id: str, jd_text: str, cv_text: str,
               jd_skills: Optional[List[str]] = None, max_questions: int = 6,
-              seniority: str = "mid") -> InterviewState:
+              seniority: str = "mid",
+              company_context: str = "", must_have: Optional[List[str]] = None,
+              nice_to_have: Optional[List[str]] = None) -> InterviewState:
     return InterviewState(
         session_id=session_id,
         jd_text=jd_text,
@@ -50,4 +55,7 @@ def new_state(session_id: str, jd_text: str, cv_text: str,
         done=False,
         max_questions=max_questions,
         seniority=seniority,
+        company_context=company_context,
+        must_have=must_have or [],
+        nice_to_have=nice_to_have or [],
     )

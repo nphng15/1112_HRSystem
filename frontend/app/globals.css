@@ -2,25 +2,167 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: dark; }
+/* Theme Variables */
+:root {
+  color-scheme: dark;
+  --color-ink: #0b0f17;
+  --color-panel: #131926;
+  --color-panel-light: #182132;
+  --color-edge: #202b3d;
+  --color-edge-strong: #2e3d55;
+  --scrollbar-thumb: #202b3d;
+  --scrollbar-thumb-hover: #2e3d55;
+}
+
+*, ::before, ::after {
+  border-color: var(--color-edge);
+}
+
+/* Light Theme Variables */
+html.light {
+  color-scheme: light;
+  --color-ink: #f4f6fb;
+  --color-panel: #ffffff;
+  --color-panel-light: #f8fafc;
+  --color-edge: #e2e8f0;
+  --color-edge-strong: #cbd5e1;
+  --scrollbar-thumb: #cbd5e1;
+  --scrollbar-thumb-hover: #94a3b8;
+}
 
 body {
-  @apply bg-ink text-slate-200 antialiased;
+  @apply bg-ink text-slate-200 antialiased font-sans selection:bg-accent/30 selection:text-white transition-colors duration-200;
 }
 
-/* thanh cuộn mảnh theo phong cách dark */
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #2a3140; border-radius: 8px; }
-::-webkit-scrollbar-thumb:hover { background: #3a4254; }
+/* Light mode specific text adjustments */
+html.light body {
+  @apply text-slate-700 selection:text-slate-900;
+}
 
-/* input dark chuẩn dùng chung */
+html.light .text-white {
+  color: #0f172a !important;
+}
+
+html.light .text-slate-100 {
+  color: #1e293b !important;
+}
+
+html.light .text-slate-200 {
+  color: #334155 !important;
+}
+
+html.light .text-slate-300 {
+  color: #475569 !important;
+}
+
+html.light .text-slate-400 {
+  color: #64748b !important;
+}
+
+html.light .text-slate-500 {
+  color: #64748b !important;
+}
+
+/* Card shadow và background điều chỉnh trong Light Mode */
+html.light .bg-panel {
+  box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.05);
+}
+
+html.light .bg-ink\/70,
+html.light .bg-ink\/60,
+html.light .bg-ink\/50,
+html.light .bg-ink\/40,
+html.light .bg-ink\/30 {
+  background-color: rgba(241, 245, 249, 0.8) !important;
+}
+
+/* Thanh cuộn kỹ thuật tinh tế */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+/* Input đa năng tương thích cả Dark & Light */
 .inp {
-  @apply w-full rounded-md border border-edge bg-ink px-3 py-1.5 text-sm text-slate-200
-    placeholder:text-slate-500 outline-none focus:border-accent/60;
+  @apply w-full rounded-md border border-edge bg-ink/70 px-3 py-2 text-sm text-slate-100
+    placeholder:text-slate-400 outline-none transition-all duration-150
+    focus:border-accent-light focus:ring-1 focus:ring-accent-light/40 disabled:opacity-50;
 }
+
+html.light .inp {
+  @apply text-slate-800 bg-white border-slate-300 placeholder:text-slate-400;
+}
+
+/* Buttons */
 .btn {
-  @apply rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium 
+    transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-offset-ink 
+    disabled:opacity-50 disabled:cursor-not-allowed select-none;
 }
-.btn-primary { @apply btn bg-accent text-white hover:bg-accent/85; }
-.btn-ghost   { @apply btn bg-edge text-slate-300 hover:bg-edge/70; }
+
+.btn-primary {
+  @apply btn bg-accent text-white hover:bg-accent-hover active:bg-accent-hover shadow-sm 
+    shadow-accent/20 focus:ring-accent-light;
+}
+
+/* Màu nút Theme Sáng (Light Mode): Xanh dương sáng pastel như Ảnh 2 (#c2e7ff & #004a77) */
+html.light .btn-primary {
+  background-color: #c2e7ff !important;
+  color: #004a77 !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 2px 0 rgba(0, 74, 119, 0.12) !important;
+  border: 1px solid rgba(0, 74, 119, 0.15) !important;
+}
+
+html.light .btn-primary:hover {
+  background-color: #b3deff !important;
+  color: #003355 !important;
+}
+
+html.light .btn-primary svg {
+  color: #004a77 !important;
+}
+
+.btn-ghost {
+  @apply btn bg-panel border border-edge text-slate-300 hover:bg-panelLight hover:text-white 
+    hover:border-edgeStrong active:bg-edge focus:ring-slate-500;
+}
+
+html.light .btn-ghost {
+  @apply text-slate-700 hover:text-slate-900 border-slate-200 bg-white hover:bg-slate-50;
+}
+
+.btn-teal {
+  @apply btn bg-teal text-white hover:bg-teal-light shadow-sm shadow-teal/20 focus:ring-teal-light;
+}
+
+html.light .btn-teal {
+  background-color: #ccfbf1 !important;
+  color: #0f766e !important;
+  font-weight: 600 !important;
+}
+
+.btn-danger {
+  @apply btn bg-danger text-white hover:bg-danger-light shadow-sm shadow-danger/20 focus:ring-danger-light;
+}
+
+html.light .btn-danger {
+  background-color: #ffe4e6 !important;
+  color: #be123c !important;
+  font-weight: 600 !important;
+}
+
+/* Badge trạng thái */
+.badge {
+  @apply inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium tracking-tight;
+}

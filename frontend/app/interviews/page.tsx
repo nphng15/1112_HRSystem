@@ -1,7 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { listInterviews, listJobs, listCandidates, startInterview } from "@/lib/api";
+import {
+  listInterviews,
+  listJobs,
+  listCandidates,
+  startInterview,
+} from "@/lib/api";
 import type { InterviewSession, Job, Candidate } from "@/lib/types";
 
 export default function InterviewsPage() {
@@ -10,72 +15,346 @@ export default function InterviewsPage() {
   const [cands, setCands] = useState<Candidate[]>([]);
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState("");
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     Promise.all([listInterviews(), listJobs(), listCandidates()])
-      .then(([s, j, c]) => { setSessions(s); setJobs(j); setCands(c); })
-      .catch((e) => setMsg(e.message));
+      .then(([s, j, c]) => {
+        setSessions(s);
+        setJobs(j);
+        setCands(c);
+      })
+      .catch((e) => setMsg(e.message))
+      .finally(() => setLoading(false));
   }, []);
 
   return (
-    <div className="p-6 space-y-6"><header className="flex items-center justify-between"><div><h1 className="text-2xl font-bold text-white">Interviews</h1><p className="text-sm text-slate-400">Phiên phỏng vấn multi-agent</p></div><button onClick={() => setOpen(true)}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/85">+ Start Interview
-        </button></header>{msg && <div className="rounded bg-danger/15 text-danger px-4 py-2 text-sm">{msg}</div>}
+    <div className="p-8 w-full space-y-7">
+      {/* Header */}
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-edge">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+            Interview Management
+          </h1>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Các phiên phỏng vấn tương tác thông minh qua bộ ba Tác tử: Interviewer, Inspector & Evaluator
+          </p>
+        </div>
+        <button onClick={() => setOpen(true)} className="btn-primary">
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+          </svg>
+          Khởi tạo Phiên Phỏng vấn
+        </button>
+      </header>
 
-      <div className="grid grid-cols-2 gap-4">{sessions.map((s) => (
-          <Link key={s.session_id} href={`/interviews/${s.session_id}`}
-            className="rounded-lg border border-edge bg-panel p-4 hover:border-accent/50 transition-colors block"><div className="flex items-center justify-between"><div className="font-medium text-white">{s.full_name || s.candidate_id.slice(0, 8)}</div><StatusPill s={s} /></div><div className="text-xs text-slate-400 mt-1">{s.job_title}</div><div className="text-[11px] text-slate-500 mt-2 flex gap-3"><span>mode: {s.mode}</span>{s.s_final != null && <span>s_final: <b className="text-slate-300">{s.s_final.toFixed(3)}</b></span>}
-              {s.is_discrepancy_flag && <span className="text-danger font-semibold">Δ ALERT</span>}
-            </div></Link>))}
-        {sessions.length === 0 && (
-          <div className="col-span-2 rounded-lg border border-dashed border-edge py-12 text-center text-slate-500 text-sm">Chưa có phiên — start để bắt đầu phỏng vấn.
-          </div>)}
-      </div>{open && (
-        <StartModal jobs={jobs} cands={cands}
+      {msg && (
+        <div className="rounded-md border border-danger/40 bg-danger/10 px-4 py-3 text-xs text-danger-light flex items-center justify-between">
+          <span>{msg}</span>
+          <button onClick={() => setMsg("")} className="text-slate-400 hover:text-white">
+            ✕
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="flex items-center justify-center py-20 text-slate-500 text-xs gap-2">
+          <svg className="w-4 h-4 animate-spin text-accent-light" viewBox="0 0 24 24" fill="none">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+          </svg>
+          Đang tải danh sách phiên phỏng vấn…
+        </div>
+      ) : sessions.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-edge p-12 text-center text-xs text-slate-500 space-y-2">
+          <p>Chưa có phiên phỏng vấn nào được tạo.</p>
+          <button onClick={() => setOpen(true)} className="btn-ghost text-xs">
+            Bấm vào đây để bắt đầu phiên đầu tiên
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {sessions.map((s) => (
+            <div
+              key={s.session_id}
+              className="rounded-lg border border-edge bg-panel p-5 hover:border-edgeStrong transition-all duration-150 flex flex-col justify-between space-y-4 shadow-sm"
+            >
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-full bg-ink border border-edge flex items-center justify-center text-xs font-bold font-mono text-slate-200">
+                      {(s.full_name || s.candidate_id || "C")[0].toUpperCase()}
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-semibold text-white truncate max-w-[170px]">
+                        {s.full_name || `Ứng viên #${s.candidate_id.slice(0, 8)}`}
+                      </h3>
+                      <div className="text-[11px] text-slate-400 truncate max-w-[170px]">
+                        {s.job_title || "Vị trí chưa gán"}
+                      </div>
+                    </div>
+                  </div>
+                  <StatusBadge status={s.status} />
+                </div>
+
+                <div className="mt-4 pt-3 border-t border-edge/60 grid grid-cols-2 gap-2 text-[11px] font-mono">
+                  <div className="text-slate-400">
+                    Chế độ:{" "}
+                    <span className="text-slate-200 capitalize font-sans">{s.mode}</span>
+                  </div>
+                  <div className="text-right text-slate-400">
+                    S_Final:{" "}
+                    <b className="text-teal-light">
+                      {s.s_final != null ? s.s_final.toFixed(3) : "—"}
+                    </b>
+                  </div>
+                </div>
+
+                {s.is_discrepancy_flag && (
+                  <div className="mt-2.5 rounded bg-danger-muted border border-danger/30 px-2 py-1 text-[10px] text-danger-light font-medium flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-danger animate-pulse" />
+                    Cảnh báo Bẫy Lệch Pha (Δ ≥ 35%)
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 pt-2 border-t border-edge/60">
+                <Link
+                  href={`/interviews/${s.session_id}`}
+                  className="btn-ghost flex-1 text-center text-xs py-1.5"
+                >
+                  Vào phòng vấn đáp
+                </Link>
+                {s.status === "completed" && (
+                  <Link
+                    href={`/interviews/${s.session_id}/report`}
+                    className="btn-primary text-xs py-1.5 px-3"
+                    title="Báo cáo đánh giá chi tiết"
+                  >
+                    Báo cáo
+                  </Link>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Modal tạo phiên phỏng vấn mới */}
+      {open && (
+        <StartModal
+          jobs={jobs}
+          cands={cands}
           onClose={() => setOpen(false)}
-          onStarted={(id) => { setOpen(false); location.href = `/interviews/${id}`; }} />)}
-    </div>);
+          onStarted={(id) => {
+            setOpen(false);
+            window.location.href = `/interviews/${id}`;
+          }}
+        />
+      )}
+    </div>
+  );
 }
 
-function StatusPill({ s }: { s: InterviewSession }) {
-  const map: Record<string, string> = {
-    completed: "bg-emerald-500/15 text-emerald-400",
-    active: "bg-cyan/15 text-cyan",
-    flagged: "bg-danger/15 text-danger",
-    pending: "bg-slate-500/15 text-slate-400",
+function StatusBadge({ status }: { status: string }) {
+  const map: Record<string, { bg: string; text: string; border: string; label: string }> = {
+    completed: {
+      bg: "bg-teal-muted",
+      text: "text-teal-light",
+      border: "border-teal/30",
+      label: "Hoàn tất",
+    },
+    active: {
+      bg: "bg-accent-muted",
+      text: "text-accent-light",
+      border: "border-accent/30",
+      label: "Đang diễn ra",
+    },
+    flagged: {
+      bg: "bg-danger-muted",
+      text: "text-danger-light",
+      border: "border-danger/30",
+      label: "Đã đánh cờ",
+    },
+    pending: {
+      bg: "bg-slate-500/10",
+      text: "text-slate-400",
+      border: "border-slate-500/30",
+      label: "Chờ xử lý",
+    },
   };
-  return <span className={`rounded px-2 py-0.5 text-[11px] font-medium ${map[s.status] || map.pending}`}>{s.status}</span>;
+
+  const style = map[status] || map.pending;
+
+  return (
+    <span className={`badge border ${style.bg} ${style.text} ${style.border}`}>
+      {style.label}
+    </span>
+  );
 }
 
-function StartModal({ jobs, cands, onClose, onStarted }:
-  { jobs: Job[]; cands: Candidate[]; onClose: () => void; onStarted: (id: string) => void }) {
-  const [jobId, setJobId] = useState("");
-  const [candId, setCandId] = useState("");
-  const [mode, setMode] = useState<"text"| "voice">("text");
+function StartModal({
+  jobs,
+  cands,
+  onClose,
+  onStarted,
+}: {
+  jobs: Job[];
+  cands: Candidate[];
+  onClose: () => void;
+  onStarted: (id: string) => void;
+}) {
+  const [jobId, setJobId] = useState(jobs[0]?.job_id || "");
+  const [candId, setCandId] = useState(cands[0]?.candidate_id || "");
+  const [mode, setMode] = useState<"text" | "voice">("text");
   const [maxQ, setMaxQ] = useState(6);
-  const [seniority, setSeniority] = useState("mid");   // C2
+  const [seniority, setSeniority] = useState("mid");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
-  async function submit() {
-    if (!jobId || !candId) { setErr("Chọn job + candidate"); return; }
-    setBusy(true); setErr("");
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!jobId || !candId) {
+      setErr("Vui lòng chọn đầy đủ Vị trí tuyển dụng và Ứng viên");
+      return;
+    }
+    setBusy(true);
+    setErr("");
     try {
-      const r = await startInterview({ candidate_id: candId, job_id: jobId, mode, max_questions: maxQ, seniority });
+      const r = await startInterview({
+        candidate_id: candId,
+        job_id: jobId,
+        mode,
+        max_questions: maxQ,
+        seniority,
+      });
       onStarted(r.session_id);
-    } catch (e: any) { setErr(e.message); setBusy(false); }
+    } catch (e: any) {
+      setErr(e.message);
+      setBusy(false);
+    }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"onClick={onClose}><div className="w-[26rem] rounded-lg border border-edge bg-panel p-5 space-y-4"onClick={(e) => e.stopPropagation()}><div className="font-semibold text-white">Start Interview</div><label className="block text-xs text-slate-400">Job *
-          <select className="inp mt-1"value={jobId} onChange={(e) => setJobId(e.target.value)}><option value="">— chọn job —</option>{jobs.map((j) => <option key={j.job_id} value={j.job_id}>{j.title}</option>)}
-          </select></label><label className="block text-xs text-slate-400">Candidate *
-          <select className="inp mt-1"value={candId} onChange={(e) => setCandId(e.target.value)}><option value="">— chọn ứng viên —</option>{cands.map((c) => <option key={c.candidate_id} value={c.candidate_id}>{c.full_name || c.email || c.candidate_id.slice(0, 8)}</option>)}
-          </select></label><div className="grid grid-cols-2 gap-3"><label className="text-xs text-slate-400">Mode
-            <select className="inp mt-1"value={mode} onChange={(e) => setMode(e.target.value as any)}><option value="text">Text</option><option value="voice">Voice</option></select></label><label className="text-xs text-slate-400">Max questions
-            <input type="number"className="inp mt-1"min={1} max={20} value={maxQ}
-              onChange={(e) => setMaxQ(+e.target.value)} /></label><label className="col-span-2 text-xs text-slate-400">Seniority
-            <select className="inp mt-1"value={seniority} onChange={(e) => setSeniority(e.target.value)}><option value="entry">entry — fundamentals</option><option value="mid">mid — applied</option><option value="senior">senior — design/tradeoffs</option><option value="lead">lead — architecture/strategy</option></select></label></div>{err && <div className="text-xs text-danger">{err}</div>}
-        <div className="flex gap-2"><button onClick={submit} disabled={busy} className="flex-1 btn-primary disabled:opacity-50">{busy ? "Starting…": "Start"}
-          </button><button onClick={onClose} className="btn-ghost">Cancel</button></div></div></div>);
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <form
+        onSubmit={submit}
+        className="w-full max-w-md rounded-lg border border-edge bg-panel p-6 space-y-4 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between pb-2 border-b border-edge">
+          <h2 className="text-sm font-semibold text-white">Khởi tạo Phiên Phỏng vấn Mới</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-white text-xs"
+          >
+            ✕
+          </button>
+        </div>
+
+        {err && (
+          <div className="rounded border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger-light">
+            {err}
+          </div>
+        )}
+
+        <div className="space-y-1">
+          <label className="text-xs text-slate-300 font-medium">Vị trí Tuyển dụng (Job) *</label>
+          <select
+            className="inp text-xs"
+            value={jobId}
+            onChange={(e) => setJobId(e.target.value)}
+            required
+          >
+            <option value="">— Chọn vị trí công việc —</option>
+            {jobs.map((j) => (
+              <option key={j.job_id} value={j.job_id}>
+                {j.title}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <label className="text-xs text-slate-300 font-medium">Hồ sơ Ứng viên *</label>
+          <select
+            className="inp text-xs"
+            value={candId}
+            onChange={(e) => setCandId(e.target.value)}
+            required
+          >
+            <option value="">— Chọn ứng viên trong hệ thống —</option>
+            {cands.map((c) => (
+              <option key={c.candidate_id} value={c.candidate_id}>
+                {c.full_name || c.email || `Ứng viên #${c.candidate_id.slice(0, 8)}`}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <label className="text-xs text-slate-300 font-medium">Hình thức phỏng vấn</label>
+            <select
+              className="inp text-xs capitalize"
+              value={mode}
+              onChange={(e) => setMode(e.target.value as any)}
+            >
+              <option value="text">Text (Văn bản)</option>
+              <option value="voice">Voice (Giọng nói qua STT)</option>
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs text-slate-300 font-medium">Số câu hỏi tối đa</label>
+            <input
+              type="number"
+              className="inp text-xs font-mono"
+              min={1}
+              max={20}
+              value={maxQ}
+              onChange={(e) => setMaxQ(+e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <label className="text-xs text-slate-300 font-medium">
+            Mức độ thâm niên (Seniority Level)
+          </label>
+          <select
+            className="inp text-xs"
+            value={seniority}
+            onChange={(e) => setSeniority(e.target.value)}
+          >
+            <option value="entry">Entry Level — Trọng tâm kiến thức nền tảng</option>
+            <option value="mid">Mid Level — Trọng tâm áp dụng thực tiễn & kinh nghiệm dự án</option>
+            <option value="senior">Senior Level — Thiết kế hệ thống, đánh đổi công nghệ</option>
+            <option value="lead">Lead / Architect — Kiến trúc tổng thể & chiến lược kỹ thuật</option>
+          </select>
+        </div>
+
+        <div className="flex gap-2.5 pt-2">
+          <button
+            type="submit"
+            disabled={busy}
+            className="btn-primary flex-1"
+          >
+            {busy ? "Đang khởi tạo Engine…" : "Bắt đầu Phỏng vấn"}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-ghost"
+          >
+            Hủy
+          </button>
+        </div>
+      </form>
+    </div>
+  );
 }

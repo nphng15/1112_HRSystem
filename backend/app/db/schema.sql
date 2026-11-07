@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     title           TEXT NOT NULL,
     description     TEXT NOT NULL,
     required_skills TEXT,                            -- comma-separated hoac JSON array
+    must_have_skills TEXT,                           -- B: ky nang bat buoc (uu tien hoi truoc)
+    nice_to_have TEXT,                               -- B: ky nang them (uu tien hoi sau)
+    company_context TEXT,                            -- B: van hoa/doi nhom/phu kien cong ty
     alpha_weight    REAL NOT NULL DEFAULT 0.5        -- trong so S_CV
                     CHECK (alpha_weight BETWEEN 0.0 AND 1.0),
     beta_weight     REAL NOT NULL DEFAULT 0.5        -- trong so S_Interview
@@ -55,6 +58,7 @@ CREATE TABLE IF NOT EXISTS resumes (
     anonymized_text     TEXT,                        -- sau PII Removal
     cleaned_text        TEXT,                        -- sau TextCleaner
     sbert_embedding_ref TEXT,                        -- Qdrant point id
+    embedding_vector   TEXT,                         -- cached dense vector (JSON list) — reuse screening, không encode lại
     created_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_resumes_candidate ON resumes(candidate_id);

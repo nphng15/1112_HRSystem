@@ -1,9 +1,15 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { listJobs, createJob, uploadResume, runScreening, getScreening, bulkUploadResumes } from "@/lib/api";
+import {
+  listJobs,
+  createJob,
+  uploadResume,
+  runScreening,
+  getScreening,
+  bulkUploadResumes,
+} from "@/lib/api";
 import type { Job, ScreeningResult } from "@/lib/types";
-import ScoreBar from "@/components/ScoreBar";
 
 export default function JobsPage() {
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -11,81 +17,524 @@ export default function JobsPage() {
   const [results, setResults] = useState<ScreeningResult[]>([]);
   const [screening, setScreening] = useState(false);
   const [msg, setMsg] = useState("");
+  const [msgType, setMsgType] = useState<"info" | "error">("info");
 
-  useEffect(() => { listJobs().then(setJobs).catch((e) => setMsg(e.message)); }, []);
+  useEffect(() => {
+    listJobs()
+      .then((data) => {
+        setJobs(data);
+        if (data.length > 0 && !sel) {
+          pick(data[0]);
+        }
+      })
+      .catch((e) => {
+        setMsg(e.message);
+        setMsgType("error");
+      });
+  }, []);
 
   async function pick(j: Job) {
     setSel(j);
     setMsg("");
-    const r = await getScreening(j.job_id).catch(() => ({ results: [] }));
-    setResults(r.results);
+    try {
+      const r = await getScreening(j.job_id);
+      setResults(r.results || []);
+    } catch {
+      setResults([]);
+    }
   }
 
   async function doScreening() {
     if (!sel) return;
-    setScreening(true); setMsg("");
+    setScreening(true);
+    setMsg("");
     try {
       const r = await runScreening(sel.job_id, 10, true);
-      setResults(r.results);
-      setMsg(`Screened ${r.count} ứng viên`);
-    } catch (e: any) { setMsg(e.message); }
+      setResults(r.results || []);
+      setMsg(`Đã hoàn tất sàng lọc cho ${r.count ?? r.results?.length ?? 0} hồ sơ ứng viên`);
+      setMsgType("info");
+    } catch (e: any) {
+      setMsg(e.message);
+      setMsgType("error");
+    }
     setScreening(false);
   }
 
   return (
-    <div className="p-6 space-y-6"><header><h1 className="text-2xl font-bold text-white">Jobs & Screening</h1><p className="text-sm text-slate-400">Tạo JD  upload CV  chạy Module 1  Top-K</p></header><div className="grid grid-cols-3 gap-6">{/* cột trái: tạo job + upload CV */}
-        <div className="space-y-4"><NewJobForm onCreated={(j) => { setJobs((p) => [j, ...p]); setSel(j); }} /><UploadCvForm jobId={sel?.job_id} onDone={(m) => setMsg(m)} /><BulkUploadForm jobId={sel?.job_id} onDone={(m) => setMsg(m)} /></div>{/* cột phải: job list + screening results */}
-        <div className="col-span-2 space-y-4"><div className="rounded-lg border border-edge bg-panel"><div className="px-4 py-3 border-b border-edge font-semibold text-white text-sm">Jobs ({jobs.length})
-            </div><div className="max-h-44 overflow-y-auto divide-y divide-edge">{jobs.map((j) => (
-                <button key={j.job_id} onClick={() => pick(j)}
-                  className={`w-full text-left px-4 py-2.5 text-sm transition-colors ${
-                    sel?.job_id === j.job_id ? "bg-accent/10 text-accent": "text-slate-300 hover:bg-edge/50"}`}><div className="font-medium truncate">{j.title}</div><div className="text-xs text-slate-500 truncate">α={j.alpha_weight} β={j.beta_weight} · {j.required_skills?.slice(0, 60)}</div></button>))}
-            </div></div>{sel && (
-            <div className="rounded-lg border border-edge bg-panel"><div className="px-4 py-3 border-b border-edge flex items-center justify-between"><div className="font-semibold text-white text-sm">Top-K — {sel.title}</div><button onClick={doScreening} disabled={screening}
-                  className="rounded bg-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">{screening ? "Đang chạy…": "Run Screening"}
-                </button></div><div className="divide-y divide-edge max-h-[26rem] overflow-y-auto">{results.length === 0 && (
-                  <div className="p-6 text-center text-slate-500 text-sm">Chưa có kết quả — upload CV rồi Run Screening.</div>)}
-                {results.map((r) => (
-                  <div key={r.resume_id} className="px-4 py-3"><div className="flex items-center gap-3"><span className="w-7 h-7 rounded bg-accent/15 text-accent text-xs font-bold flex items-center justify-center">{r.rank}
-                      </span><div className="flex-1 min-w-0"><div className="text-sm text-white truncate">{r.full_name || r.original_filename || r.resume_id.slice(0, 8)}</div><div className="text-[11px] text-slate-500">s_cv={r.s_cv_final?.toFixed(3) ?? r.s_cv?.toFixed(3)} ·
-                          { ""}sbert={r.s_cv_sbert?.toFixed(3) ?? r.doc_sim?.toFixed(3)} ·
-                          { ""}greedy={r.s_cv_greedy?.toFixed(3) ?? r.skill_coverage?.toFixed(3)}
-                        </div></div>{r.matched_skills?.length > 0 && (
-                        <div className="text-[10px] text-slate-500 text-right">{r.matched_skills.length} skills khớp
-                        </div>)}
-                    </div></div>))}
-              </div></div>)}
+    <div className="p-8 w-full space-y-7">
+      {/* Header */}
+      <header className="pb-2 border-b border-edge">
+        <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+          Jobs & Semantic Screening
+        </h1>
+        <p className="text-xs text-slate-400 mt-0.5">
+          Quản lý bản mô tả công việc (JD), nạp hồ sơ CV ẩn danh hóa PII và xếp hạng Top-K ứng viên (Module 1)
+        </p>
+      </header>
 
-          {msg && <div className="rounded bg-cyan/10 text-cyan px-4 py-2 text-sm">{msg}</div>}
-        </div></div></div>);
+      {msg && (
+        <div
+          className={`rounded-md border px-4 py-3 text-xs flex items-center justify-between ${
+            msgType === "error"
+              ? "border-danger/40 bg-danger/10 text-danger-light"
+              : "border-teal/40 bg-teal/10 text-teal-light"
+          }`}
+        >
+          <span>{msg}</span>
+          <button onClick={() => setMsg("")} className="text-slate-400 hover:text-white">
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Main Grid: Cột trái (Forms) - Cột phải (Danh sách & Kết quả) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-7">
+        {/* Cột trái: 4 cols */}
+        <div className="lg:col-span-5 space-y-5">
+          <NewJobForm
+            onCreated={(j) => {
+              setJobs((p) => [j, ...p]);
+              setSel(j);
+              setResults([]);
+              setMsg(`Đã tạo thành công vị trí: ${j.title}`);
+              setMsgType("info");
+            }}
+          />
+
+          <UploadCvForm
+            jobId={sel?.job_id}
+            jobTitle={sel?.title}
+            onDone={(m, isErr) => {
+              setMsg(m);
+              setMsgType(isErr ? "error" : "info");
+              if (!isErr && sel) pick(sel);
+            }}
+          />
+
+          <BulkUploadForm
+            jobId={sel?.job_id}
+            jobTitle={sel?.title}
+            onDone={(m, isErr) => {
+              setMsg(m);
+              setMsgType(isErr ? "error" : "info");
+              if (!isErr && sel) pick(sel);
+            }}
+          />
+        </div>
+
+        {/* Cột phải: 7 cols */}
+        <div className="lg:col-span-7 space-y-5">
+          {/* Card danh sách Jobs */}
+          <div className="rounded-lg border border-edge bg-panel overflow-hidden">
+            <div className="px-5 py-3 border-b border-edge flex items-center justify-between bg-ink/30">
+              <span className="text-xs font-semibold text-white">Vị trí tuyển dụng ({jobs.length})</span>
+              <span className="text-[11px] text-slate-400">Chọn vị trí để xem kết quả sàng lọc</span>
+            </div>
+
+            <div className="max-h-52 overflow-y-auto divide-y divide-edge">
+              {jobs.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-500">
+                  Chưa có vị trí tuyển dụng nào. Hãy nhấn "Tạo vị trí tuyển dụng mới" ở cột trái.
+                </div>
+              ) : (
+                jobs.map((j) => {
+                  const isSelected = sel?.job_id === j.job_id;
+                  return (
+                    <button
+                      key={j.job_id}
+                      onClick={() => pick(j)}
+                      className={`w-full text-left px-5 py-3 transition-colors flex items-start justify-between gap-3 ${
+                        isSelected
+                          ? "bg-accent/15 border-l-2 border-accent-light"
+                          : "hover:bg-panelLight/40"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div
+                          className={`text-xs font-semibold truncate ${
+                            isSelected ? "text-accent-light" : "text-slate-200"
+                          }`}
+                        >
+                          {j.title}
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                          {j.required_skills ? `Kỹ năng: ${j.required_skills}` : j.description}
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0 font-mono text-[11px] text-slate-400">
+                        <span>α={j.alpha_weight} / β={j.beta_weight}</span>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Bảng kết quả Top-K Screening */}
+          {sel ? (
+            <div className="rounded-lg border border-edge bg-panel overflow-hidden shadow-sm">
+              <div className="px-5 py-3.5 border-b border-edge flex items-center justify-between bg-ink/30">
+                <div>
+                  <div className="text-xs font-semibold text-white flex items-center gap-2">
+                    <span>Xếp hạng Top-K ứng viên</span>
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-panel border border-edge text-slate-300">
+                      {sel.title}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    Thuật toán Greedy One-to-One Matching kết hợp SBERT Document Similarity
+                  </div>
+                </div>
+
+                <button
+                  onClick={doScreening}
+                  disabled={screening}
+                  className="btn-primary text-xs"
+                >
+                  {screening ? (
+                    <>
+                      <svg className="w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                      </svg>
+                      Đang xử lý…
+                    </>
+                  ) : (
+                    <>
+                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                      Chạy Screening
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="divide-y divide-edge max-h-[30rem] overflow-y-auto">
+                {results.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500 space-y-1">
+                    <p>Chưa có kết quả sàng lọc cho vị trí này.</p>
+                    <p>Hãy tải lên CV ở cột bên trái và nhấn nút "Chạy Screening" ở trên.</p>
+                  </div>
+                ) : (
+                  results.map((r) => {
+                    const sCv = r.s_cv_final ?? r.s_cv ?? 0;
+                    return (
+                      <div key={r.resume_id} className="p-4 hover:bg-panelLight/30 transition-colors">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <span className="w-7 h-7 rounded-md bg-accent/20 border border-accent/40 text-accent-light text-xs font-bold font-mono flex items-center justify-center shrink-0">
+                              #{r.rank}
+                            </span>
+                            <div>
+                              <div className="text-xs font-semibold text-white">
+                                {r.full_name || r.original_filename || `Hồ sơ #${r.resume_id.slice(0, 8)}`}
+                              </div>
+                              {r.email && (
+                                <div className="text-[11px] text-slate-400 font-mono">{r.email}</div>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="text-right">
+                            <div className="text-sm font-bold font-mono text-teal-light">
+                              {sCv.toFixed(3)}
+                            </div>
+                            <div className="text-[10px] text-slate-500">S_CV Final</div>
+                          </div>
+                        </div>
+
+                        {/* Chi tiết điểm thành phần */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 pt-2.5 border-t border-edge/60 text-[11px] font-mono">
+                          <div className="bg-ink/50 p-1.5 rounded border border-edge/50">
+                            <span className="text-slate-500 block text-[10px]">SBERT Doc:</span>
+                            <span className="text-slate-200">
+                              {(r.s_cv_sbert ?? r.doc_sim ?? 0).toFixed(3)}
+                            </span>
+                          </div>
+                          <div className="bg-ink/50 p-1.5 rounded border border-edge/50">
+                            <span className="text-slate-500 block text-[10px]">Greedy Skill:</span>
+                            <span className="text-slate-200">
+                              {(r.s_cv_greedy ?? r.skill_coverage ?? 0).toFixed(3)}
+                            </span>
+                          </div>
+                          <div className="bg-ink/50 p-1.5 rounded border border-edge/50">
+                            <span className="text-slate-500 block text-[10px]">TF-IDF:</span>
+                            <span className="text-slate-400">
+                              {r.s_cv_tfidf != null ? r.s_cv_tfidf.toFixed(3) : "—"}
+                            </span>
+                          </div>
+                          <div className="bg-ink/50 p-1.5 rounded border border-edge/50">
+                            <span className="text-slate-500 block text-[10px]">ATS Keyword:</span>
+                            <span className="text-slate-400">
+                              {r.s_cv_keyword != null ? r.s_cv_keyword.toFixed(3) : "—"}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Kỹ năng khớp (Matched skills) */}
+                        {r.matched_skills && r.matched_skills.length > 0 && (
+                          <div className="mt-2.5 flex flex-wrap gap-1.5">
+                            <span className="text-[10px] text-slate-500 self-center mr-1">
+                              Kỹ năng khớp ({r.matched_skills.length}):
+                            </span>
+                            {r.matched_skills.slice(0, 6).map((ms, idx) => (
+                              <span
+                                key={idx}
+                                className="badge bg-ink border border-edge text-slate-300 text-[10px] font-mono"
+                                title={`Tương đồng: ${ms.similarity.toFixed(2)}`}
+                              >
+                                {ms.jd_skill}
+                                <span className="text-teal-light ml-0.5">
+                                  ≈{Math.round(ms.similarity * 100)}%
+                                </span>
+                              </span>
+                            ))}
+                            {r.matched_skills.length > 6 && (
+                              <span className="text-[10px] text-slate-500 self-center">
+                                +{r.matched_skills.length - 6} khác
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-dashed border-edge p-10 text-center text-xs text-slate-500">
+              Chọn một vị trí công việc từ danh sách phía trên để xem và kích hoạt sàng lọc.
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
+// -------------------------------------------------------------
+// Component: Tạo vị trí tuyển dụng mới
+// -------------------------------------------------------------
 function NewJobForm({ onCreated }: { onCreated: (j: Job) => void }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [f, setF] = useState({ title: "", description: "", required_skills: "", alpha: 0.6, beta: 0.4 });
+  const [f, setF] = useState({
+    title: "",
+    description: "",
+    required_skills: "",
+    must_have_skills: "",
+    nice_to_have: "",
+    company_context: "",
+    alpha: 0.6,
+    beta: 0.4,
+  });
 
-  async function submit() {
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!f.title.trim()) return;
     setBusy(true);
-    try { onCreated(await createJob(f)); setOpen(false); }
-    finally { setBusy(false); }
+    try {
+      const res = await createJob(f);
+      onCreated(res);
+      setOpen(false);
+      setF({
+        title: "",
+        description: "",
+        required_skills: "",
+        must_have_skills: "",
+        nice_to_have: "",
+        company_context: "",
+        alpha: 0.6,
+        beta: 0.4,
+      });
+    } finally {
+      setBusy(false);
+    }
   }
 
-  if (!open) return (
-    <button onClick={() => setOpen(true)}
-      className="w-full rounded-lg border border-dashed border-edge py-6 text-sm text-slate-400 hover:border-accent hover:text-accent transition-colors">+ Tạo Job Description
-    </button>);
+  if (!open) {
+    return (
+      <button
+        onClick={() => setOpen(true)}
+        className="w-full rounded-lg border border-dashed border-edge hover:border-accent-light p-4 text-center transition-all duration-150 group"
+      >
+        <div className="flex items-center justify-center gap-2 text-xs font-medium text-slate-300 group-hover:text-accent-light">
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+          </svg>
+          Tạo Vị trí Tuyển dụng (Job Posting) Mới
+        </div>
+        <p className="text-[11px] text-slate-500 mt-1">
+          Thiết lập yêu cầu kỹ năng, bối cảnh văn hóa & trọng số dung hợp α/β
+        </p>
+      </button>
+    );
+  }
+
+  const update = (k: keyof typeof f) => (e: any) =>
+    setF({ ...f, [k]: e.target.value });
 
   return (
-    <div className="rounded-lg border border-edge bg-panel p-4 space-y-3"><div className="font-semibold text-white text-sm">New Job</div><input className="inp"placeholder="Title *"value={f.title}
-        onChange={(e) => setF({ ...f, title: e.target.value })} /><textarea className="inp h-20"placeholder="Description"value={f.description}
-        onChange={(e) => setF({ ...f, description: e.target.value })} /><input className="inp"placeholder="Required skills (comma sep)"value={f.required_skills}
-        onChange={(e) => setF({ ...f, required_skills: e.target.value })} /><div className="flex gap-2 text-xs"><label className="flex-1">α <input type="number"step="0.1"min="0"max="1"className="inp mt-1"value={f.alpha} onChange={(e) => setF({ ...f, alpha: +e.target.value, beta: +(1 - +e.target.value).toFixed(2) })} /></label><label className="flex-1">β <input type="number"step="0.1"className="inp mt-1"value={f.beta} readOnly /></label></div><div className="flex gap-2"><button onClick={submit} disabled={busy || !f.title}
-          className="flex-1 rounded bg-accent py-1.5 text-xs font-medium text-white disabled:opacity-50">{busy ? "…": "Create"}
-        </button><button onClick={() => setOpen(false)} className="rounded bg-edge px-3 py-1.5 text-xs">Cancel</button></div></div>);
+    <form
+      onSubmit={submit}
+      className="rounded-lg border border-edge bg-panel p-5 space-y-3.5 shadow-sm"
+    >
+      <div className="flex items-center justify-between pb-2 border-b border-edge">
+        <span className="text-xs font-semibold text-white">Tạo Job Description Mới</span>
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="text-slate-400 hover:text-white text-xs"
+        >
+          Đóng
+        </button>
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-[11px] text-slate-400 font-medium">Chức danh công việc *</label>
+        <input
+          className="inp"
+          required
+          placeholder="Ví dụ: Senior Machine Learning Engineer"
+          value={f.title}
+          onChange={update("title")}
+        />
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-[11px] text-slate-400 font-medium">Mô tả công việc</label>
+        <textarea
+          className="inp h-16 resize-none"
+          placeholder="Mô tả phạm vi trách nhiệm và yêu cầu cơ bản…"
+          value={f.description}
+          onChange={update("description")}
+        />
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-[11px] text-slate-400 font-medium">
+          Kỹ năng yêu cầu (phân cách bằng dấu phẩy)
+        </label>
+        <input
+          className="inp"
+          placeholder="Python, PyTorch, Docker, Kubernetes, CI/CD"
+          value={f.required_skills}
+          onChange={update("required_skills")}
+        />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1">
+          <label className="text-[11px] text-slate-400 font-medium">Must-have (Bắt buộc)</label>
+          <input
+            className="inp text-xs"
+            placeholder="Kỹ năng hỏi trước"
+            value={f.must_have_skills}
+            onChange={update("must_have_skills")}
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-[11px] text-slate-400 font-medium">Nice-to-have (Ưu tiên)</label>
+          <input
+            className="inp text-xs"
+            placeholder="Kỹ năng hỏi thêm"
+            value={f.nice_to_have}
+            onChange={update("nice_to_have")}
+          />
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-[11px] text-slate-400 font-medium">
+          Bối cảnh doanh nghiệp & Văn hóa (Company Context)
+        </label>
+        <textarea
+          className="inp h-14 resize-none text-xs"
+          placeholder="Văn hóa làm việc, phúc lợi, sứ mệnh nhóm (AI Interviewer sẽ trích xuất để đối thoại)"
+          value={f.company_context}
+          onChange={update("company_context")}
+        />
+      </div>
+
+      {/* Trọng số Alpha / Beta */}
+      <div className="p-3 bg-ink/50 rounded-md border border-edge text-xs space-y-2">
+        <div className="flex justify-between text-slate-300 font-medium">
+          <span>Trọng số dung hợp điểm tuyển dụng:</span>
+          <span className="font-mono text-accent-light">
+            α={f.alpha} / β={f.beta}
+          </span>
+        </div>
+        <div className="flex gap-3 items-center">
+          <label className="flex-1 text-[11px] text-slate-400">
+            α (Trọng số Hồ sơ CV)
+            <input
+              type="number"
+              step="0.05"
+              min="0"
+              max="1"
+              className="inp mt-1 font-mono text-xs"
+              value={f.alpha}
+              onChange={(e) => {
+                const val = parseFloat(e.target.value) || 0;
+                const safeVal = Math.max(0, Math.min(1, val));
+                setF({
+                  ...f,
+                  alpha: safeVal,
+                  beta: Number((1 - safeVal).toFixed(2)),
+                });
+              }}
+            />
+          </label>
+
+          <label className="flex-1 text-[11px] text-slate-400">
+            β (Trọng số Phỏng vấn)
+            <input
+              type="number"
+              className="inp mt-1 font-mono text-xs bg-ink/40 text-slate-400"
+              value={f.beta}
+              readOnly
+            />
+          </label>
+        </div>
+      </div>
+
+      <div className="flex gap-2 pt-1">
+        <button
+          type="submit"
+          disabled={busy || !f.title.trim()}
+          className="btn-primary flex-1"
+        >
+          {busy ? "Đang tạo…" : "Lưu Vị trí Tuyển dụng"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="btn-ghost"
+        >
+          Hủy
+        </button>
+      </div>
+    </form>
+  );
 }
 
-function UploadCvForm({ jobId, onDone }: { jobId?: string; onDone: (m: string) => void }) {
+// -------------------------------------------------------------
+// Component: Tải lên CV đơn lẻ
+// -------------------------------------------------------------
+function UploadCvForm({
+  jobId,
+  jobTitle,
+  onDone,
+}: {
+  jobId?: string;
+  jobTitle?: string;
+  onDone: (msg: string, isErr?: boolean) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -95,43 +544,159 @@ function UploadCvForm({ jobId, onDone }: { jobId?: string; onDone: (m: string) =
     if (!file) return;
     setBusy(true);
     try {
-      const r = await uploadResume(file, { full_name: name, email, job_id: jobId });
-      onDone(`Uploaded ${file.name}  resume ${r.resume_id.slice(0, 8)}`);
-      setName(""); setEmail("");
-    } catch (err: any) { onDone(err.message); }
-    setBusy(false);
-    e.target.value = "";
+      const r = await uploadResume(file, {
+        full_name: name.trim() || undefined,
+        email: email.trim() || undefined,
+        job_id: jobId,
+      });
+      onDone(
+        `Đã nạp thành công CV ${file.name} (ID: ${r.resume_id.slice(0, 8)})`,
+        false
+      );
+      setName("");
+      setEmail("");
+    } catch (err: any) {
+      onDone(err.message, true);
+    } finally {
+      setBusy(false);
+      e.target.value = "";
+    }
   }
 
   return (
-    <div className="rounded-lg border border-edge bg-panel p-4 space-y-3"><div className="font-semibold text-white text-sm">Upload CV {jobId ? "": "(pool)"}</div><input className="inp"placeholder="Full name"value={name} onChange={(e) => setName(e.target.value)} /><input className="inp"placeholder="Email"value={email} onChange={(e) => setEmail(e.target.value)} /><label className={`block rounded border border-dashed border-edge py-5 text-center text-xs cursor-pointer transition-colors
-        ${busy ? "opacity-50": "hover:border-accent hover:text-accent text-slate-400"}`}>{busy ? "Đang upload…": "Chọn file .pdf/.docx/.txt"}
-        <input type="file"className="hidden"accept=".pdf,.docx,.txt"onChange={onFile} disabled={busy} /></label><p className="text-[10px] text-slate-500">CV sẽ đi qua PII removal  clean trước khi embed. {jobId ? "Gắn vào job đang chọn.": "Vào pool chung."}
-      </p></div>);
+    <div className="rounded-lg border border-edge bg-panel p-5 space-y-3.5 shadow-sm">
+      <div className="flex items-center justify-between pb-2 border-b border-edge">
+        <div>
+          <span className="text-xs font-semibold text-white">Nạp Hồ sơ CV (Đơn lẻ)</span>
+          <p className="text-[11px] text-slate-400">
+            {jobId ? (
+              <>
+                Gắn trực tiếp vào vị trí: <b className="text-slate-200">{jobTitle}</b>
+              </>
+            ) : (
+              "Lưu vào kho hồ sơ chung"
+            )}
+          </p>
+        </div>
+        <span className="badge bg-teal-muted text-teal-light border border-teal/30">
+          PII SHIELD
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <input
+          className="inp text-xs"
+          placeholder="Họ và tên ứng viên"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <input
+          className="inp text-xs"
+          placeholder="Email liên hệ"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      </div>
+
+      <label
+        className={`block rounded-md border border-dashed border-edge py-5 text-center transition-all duration-150 ${
+          busy
+            ? "opacity-50 cursor-not-allowed bg-ink/20"
+            : "hover:border-accent-light hover:bg-panelLight/40 cursor-pointer"
+        }`}
+      >
+        <div className="text-xs font-medium text-slate-300">
+          {busy ? "Đang phân tích cú pháp & lọc PII…" : "Nhấp để chọn file CV (.pdf, .docx, .txt)"}
+        </div>
+        <div className="text-[10px] text-slate-500 mt-0.5">
+          Tự động ẩn danh hóa tên, email, sđt trước khi vector hóa
+        </div>
+        <input
+          type="file"
+          className="hidden"
+          accept=".pdf,.docx,.txt"
+          onChange={onFile}
+          disabled={busy}
+        />
+      </label>
+    </div>
+  );
 }
 
-// R1 — Bulk upload nhiều CV 1 lần
-function BulkUploadForm({ jobId, onDone }: { jobId?: string; onDone: (m: string) => void }) {
+// -------------------------------------------------------------
+// Component: Tải lên hàng loạt CV (Bulk Upload)
+// -------------------------------------------------------------
+function BulkUploadForm({
+  jobId,
+  jobTitle,
+  onDone,
+}: {
+  jobId?: string;
+  jobTitle?: string;
+  onDone: (msg: string, isErr?: boolean) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [detail, setDetail] = useState("");
 
   async function onFiles(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
-    setBusy(true); setDetail("");
+    setBusy(true);
+    setDetail("");
     try {
       const r = await bulkUploadResumes(files, jobId);
-      const ok = r.uploaded, fail = r.failed;
-      setDetail(` ${ok} ok` + (fail ? ` ·  ${fail} fail` : ""));
-      onDone(`Bulk upload: ${ok}/${files.length} thành công`);
-    } catch (err: any) { onDone(err.message); }
-    setBusy(false);
-    e.target.value = "";
+      const ok = r.uploaded;
+      const fail = r.failed;
+      setDetail(`${ok} thành công ${fail > 0 ? `· ${fail} thất bại` : ""}`);
+      onDone(`Nạp hàng loạt: ${ok}/${files.length} hồ sơ hoàn tất`, fail > 0);
+    } catch (err: any) {
+      onDone(err.message, true);
+    } finally {
+      setBusy(false);
+      e.target.value = "";
+    }
   }
 
   return (
-    <div className="rounded-lg border border-edge bg-panel p-4 space-y-2"><div className="font-semibold text-white text-sm">Bulk Upload {jobId ? "": "(pool)"}</div><label className={`block rounded border border-dashed border-edge py-5 text-center text-xs cursor-pointer transition-colors
-        ${busy ? "opacity-50": "hover:border-accent hover:text-accent text-slate-400"}`}>{busy ? "Đang upload…": "Chọn nhiều file (.docx/.pdf/.txt)"}
-        <input type="file"className="hidden"multiple accept=".pdf,.docx,.txt"onChange={onFiles} disabled={busy} /></label>{detail && <div className="text-[11px] text-slate-400">{detail}</div>}
-    </div>);
+    <div className="rounded-lg border border-edge bg-panel p-5 space-y-3.5 shadow-sm">
+      <div className="flex items-center justify-between pb-2 border-b border-edge">
+        <div>
+          <span className="text-xs font-semibold text-white">Nạp Hàng loạt CV (Bulk Ingestion)</span>
+          <p className="text-[11px] text-slate-400">
+            Tải nhiều file một lần phục vụ đánh giá quy mô lớn
+          </p>
+        </div>
+        <span className="text-[10px] font-mono text-slate-400">R1 PIPELINE</span>
+      </div>
+
+      <label
+        className={`block rounded-md border border-dashed border-edge py-5 text-center transition-all duration-150 ${
+          busy
+            ? "opacity-50 cursor-not-allowed bg-ink/20"
+            : "hover:border-accent-light hover:bg-panelLight/40 cursor-pointer"
+        }`}
+      >
+        <div className="text-xs font-medium text-slate-300">
+          {busy ? "Đang xử lý gói file…" : "Chọn nhiều tệp (.pdf, .docx, .txt)"}
+        </div>
+        <div className="text-[10px] text-slate-500 mt-0.5">
+          Tối đa hàng chục hồ sơ song song
+        </div>
+        <input
+          type="file"
+          className="hidden"
+          multiple
+          accept=".pdf,.docx,.txt"
+          onChange={onFiles}
+          disabled={busy}
+        />
+      </label>
+
+      {detail && (
+        <div className="text-[11px] font-mono text-teal-light text-center">
+          {detail}
+        </div>
+      )}
+    </div>
+  );
 }

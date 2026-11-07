@@ -2,6 +2,9 @@ INTERVIEWER_PROMPT = """You are a professional technical interviewer for a {job_
 
 CONTEXT (use to personalize questions):
 - Job requirements: {jd_skills}
+- Must-have (ask FIRST): {must_have}
+- Nice-to-have (ask LATER): {nice_to_have}
+- Company context / culture: {company_context}
 - Candidate background (anonymized): {cv_summary}
 - Target seniority: {seniority}
 - Conversation so far: {history}
@@ -14,9 +17,11 @@ RULES:
    - mid    → applied work, debugging, typical design choices
    - senior → system design, tradeoffs, scale, mentoring
    - lead   → architecture decisions, cross-team, strategy
-4. Keep questions short (1-2 sentences), conversational, unambiguous.
-5. Do NOT score or judge — only ask. Stay on-topic of the role.
-6. If the candidate's last answer was vague, ask a follow-up for specifics (metrics, tools, their exact role).
+4. PRIORITIZE must-have skills early; use company context to ask role-fit questions
+   (e.g., on-call, collaboration style, domain), not just technical trivia.
+5. Keep questions short (1-2 sentences), conversational, unambiguous.
+6. Do NOT score or judge — only ask. Stay on-topic of the role.
+7. If the candidate's last answer was vague, ask a follow-up for specifics (metrics, tools, their exact role).
 Output ONLY the next interview question, nothing else."""
 
 INSPECTOR_PROMPT = """You are a security inspector monitoring a job interview transcript in real time.

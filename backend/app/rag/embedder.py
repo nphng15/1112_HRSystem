@@ -1,20 +1,3 @@
-"""
-Module: Embedder
-Description: Sinh vector nhúng (dense embeddings) cho Resume & Job Description phục vụ
-đối sánh ngữ nghĩa (Module 1 - TASK-2.3).
-
-Backend:
-  - Ưu tiên: Sentence-BERT `all-MiniLM-L6-v2` qua `sentence-transformers` (lazy import —
-    chỉ nạp model khi encode lần đầu để không chặn import module).
-  - Fallback (offline / khi sentence-transformers lỗi): HashingVectorizer (scikit-learn)
-    -> dense vector. KHÔNG phải embedding ngữ nghĩa — chỉ để pipeline/test chạy được;
-    điểm số không dùng cho kết luận khoa học. Bật `Embedder._backend` để biết đang dùng gì.
-
-API chính:
-    emb = Embedder()                    # tự chọn backend
-    v = emb.encode(["text a", "text b"])  # np.ndarray (n, dim), đã L2-normalize
-    sim = emb.cosine(a, b)              # cosine similarity giữa 2 vector/ma trận
-"""
 
 import os
 from typing import List, Union
