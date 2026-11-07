@@ -22,7 +22,13 @@ import numpy as np
 from typing import Optional, List, Dict, Any
 
 COLLECTION = os.environ.get("HR_QDRANT_COLLECTION", "resumes")
-_DIM = 384  # MiniLM-L6-v2
+# A1 — dim theo model hiện tại (bge-m3 = 1024, MiniLM = 384)
+_EMBED_DIMS = {
+    "BAAI/bge-m3": 1024,
+    "all-MiniLM-L6-v2": 384,
+    "paraphrase-multilingual-mpnet-base-v2": 768,
+}
+_DIM = _EMBED_DIMS.get(os.environ.get("HR_EMBED_MODEL", "BAAI/bge-m3"), 1024)
 
 
 class VectorStore:

@@ -5,6 +5,9 @@ export interface Job {
   title: string;
   description: string;
   required_skills?: string;
+  must_have_skills?: string;   // B
+  nice_to_have?: string;       // B
+  company_context?: string;    // B
   alpha_weight: number;
   beta_weight: number;
   status: "open" | "closed" | "draft";

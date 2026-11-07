@@ -3,7 +3,7 @@ from typing import List, Dict, Any, Set
 import numpy as np
 
 
-def precision_at_k(relevant_ids: Set[Any], predicted_ids: List[Any], k: int = 10) -> float
+def precision_at_k(relevant_ids: Set[Any], predicted_ids: List[Any], k: int = 10) -> float:
     if k <= 0 or not predicted_ids:
         return 0.0
     top_k = predicted_ids[:k]

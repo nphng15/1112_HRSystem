@@ -51,12 +51,16 @@ def _json_loads(text: Optional[str]) -> Any:
 # jobs
 def create_job(conn: sqlite3.Connection, title: str, description: str,
                required_skills: str = "", alpha: float = 0.5,
-               beta: float = 0.5, status: str = "open") -> str:
+               beta: float = 0.5, status: str = "open",
+               must_have_skills: str = "", nice_to_have: str = "",
+               company_context: str = "") -> str:
     job_id = _new_id()
     conn.execute(
         "INSERT INTO jobs (job_id, title, description, required_skills,"
-        " alpha_weight, beta_weight, status) VALUES (?,?,?,?,?,?,?)",
-        (job_id, title, description, required_skills, alpha, beta, status),
+        " must_have_skills, nice_to_have, company_context,"
+        " alpha_weight, beta_weight, status) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (job_id, title, description, required_skills, must_have_skills,
+         nice_to_have, company_context, alpha, beta, status),
     )
     return job_id
 
@@ -96,16 +100,34 @@ def list_candidates(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
 def create_resume(conn: sqlite3.Connection, candidate_id: str,
                   original_filename: str = "", file_format: str = "txt",
                   raw_text: str = "", anonymized_text: str = "",
-                  cleaned_text: str = "", job_id: Optional[str] = None) -> str:
+                  cleaned_text: str = "", job_id: Optional[str] = None,
+                  embedding_vector: Optional[str] = None) -> str:
     rid = _new_id()
     conn.execute(
         "INSERT INTO resumes (resume_id, candidate_id, job_id, original_filename,"
-        " file_format, raw_text, anonymized_text, cleaned_text)"
-        " VALUES (?,?,?,?,?,?,?,?)",
+        " file_format, raw_text, anonymized_text, cleaned_text, embedding_vector)"
+        " VALUES (?,?,?,?,?,?,?,?,?)",
         (rid, candidate_id, job_id, original_filename, file_format,
-         raw_text, anonymized_text, cleaned_text),
+         raw_text, anonymized_text, cleaned_text, embedding_vector),
     )
     return rid
+
+
+def update_resume_embedding(conn: sqlite3.Connection, resume_id: str,
+                            vector_json: str) -> None:
+    """Cache embedding của CV (JSON list) — reuse screening không encode lại."""
+    conn.execute(
+        "UPDATE resumes SET embedding_vector=? WHERE resume_id=?",
+        (vector_json, resume_id),
+    )
+
+
+def get_resume_embedding(conn: sqlite3.Connection, resume_id: str
+                         ) -> Optional[str]:
+    row = conn.execute(
+        "SELECT embedding_vector FROM resumes WHERE resume_id=?",
+        (resume_id,)).fetchone()
+    return row["embedding_vector"] if row else None
 
 
 def get_resume(conn: sqlite3.Connection, resume_id: str) -> Optional[Dict[str, Any]]:
