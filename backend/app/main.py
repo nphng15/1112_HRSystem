@@ -20,6 +20,7 @@ from backend.app.parser.pii_remover import PIIRemover
 from backend.app.parser.text_cleaner import TextCleaner
 from backend.app.rag.embedder import Embedder
 from backend.app.rag.greedy_matching import GreedyMatcher
+from backend.app.rag.neural_ranker import NeuralRanker
 from backend.app.rag.baseline_matching import TFIDFBaselineMatcher
 from backend.app.rag.keyword_baseline import KeywordBaselineMatcher
 from backend.app.rag.fusion import (
@@ -48,6 +49,7 @@ _pii = PIIRemover()
 _cleaner = TextCleaner()
 _embedder = Embedder()
 _greedy = GreedyMatcher(embedder=_embedder)
+_neural = NeuralRanker()   # nạp mô hình lười, ở lần xếp hạng đầu tiên
 _tfidf = TFIDFBaselineMatcher()
 _keyword = KeywordBaselineMatcher()
 _llm = LLM()
@@ -68,7 +70,9 @@ class JobIn(BaseModel):
 
 class ScreeningRunIn(BaseModel):
     top_k: int = Field(default=10, ge=1, le=100)
-    use_baselines: bool = True     
+    use_baselines: bool = True
+    # "greedy" (GreedyMatcher) | "neural" (NeuralRanker). None -> biến môi trường HR_RANKER, mặc định "greedy".
+    ranker: Optional[str] = None
 
 
 class InterviewStartIn(BaseModel):
@@ -320,6 +324,8 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
             df = pd.DataFrame([{
                 "ID": r["resume_id"],
                 "Resume_str": r["cleaned_text"] or r["anonymized_text"] or "",
+                # NeuralRanker cần văn bản còn xuống dòng và chữ hoa (cleaned_text đã mất cả hai)
+                "Resume_anon": r["anonymized_text"] or "",
                 "Category": r["original_filename"] or "cv",
             } for r in resumes])
             df = df[df["Resume_str"].str.len() > 0]
@@ -331,28 +337,40 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
             jd_text = f"{job['title']}\n{job['description']}"
             jd_skills = job["required_skills"] or ""
 
-            # Cache embedding per CV: encode 1 lần, lưu DB, upsert VectorStore
-            _SCREENING_JOBS[run_id]["note"] = "embedding..."
-            texts = df["Resume_str"].tolist()
-            embs = _embedder.encode(texts)
-            id2emb = {rid: e for rid, e in zip(df["ID"].tolist(), embs)}
-            try:
-                from backend.app.rag.vector_store import get_store
-                vs = get_store()
-                for rid, e in id2emb.items():
-                    dbx.update_resume_embedding(
-                        conn, rid, _json.dumps(np.asarray(e).tolist()))
-                    if vs.available():
-                        vs.upsert_resume(rid, np.asarray(e, np.float32),
-                                         {"type": "cv"})
-            except Exception:
-                pass
+            ranker = body.ranker or os.environ.get("HR_RANKER", "greedy")
+            if ranker not in ("greedy", "neural"):
+                raise ValueError(f"ranker không hợp lệ: {ranker!r}")
+
+            if ranker != "neural":  # NeuralRanker tự mã hóa bằng MiniLM riêng, không dùng embedding này
+                # Cache embedding per CV: encode 1 lần, lưu DB, upsert VectorStore
+                _SCREENING_JOBS[run_id]["note"] = "embedding..."
+                texts = df["Resume_str"].tolist()
+                embs = _embedder.encode(texts)
+                id2emb = {rid: e for rid, e in zip(df["ID"].tolist(), embs)}
+                try:
+                    from backend.app.rag.vector_store import get_store
+                    vs = get_store()
+                    for rid, e in id2emb.items():
+                        dbx.update_resume_embedding(
+                            conn, rid, _json.dumps(np.asarray(e).tolist()))
+                        if vs.available():
+                            vs.upsert_resume(rid, np.asarray(e, np.float32),
+                                             {"type": "cv"})
+                except Exception:
+                    pass
 
             _SCREENING_JOBS[run_id]["note"] = "matching..."
-            top = _greedy.rank_candidates(
-                df, job_description=jd_text, job_skills=jd_skills,
-                text_column="Resume_str", id_column="ID",
-                category_column="Category", top_k=body.top_k)
+            if ranker == "neural":
+                # top_k <= 30: từ hạng 31 trở đi NeuralRanker không có s_cv (None), fusion không đọc được
+                top = _neural.rank_candidates(
+                    df, job_description=jd_text, job_skills=jd_skills,
+                    text_column="Resume_anon", id_column="ID",
+                    category_column="Category", top_k=min(body.top_k, 30))
+            else:
+                top = _greedy.rank_candidates(
+                    df, job_description=jd_text, job_skills=jd_skills,
+                    text_column="Resume_str", id_column="ID",
+                    category_column="Category", top_k=body.top_k)
 
             tfidf_map, kw_map = {}, {}
             baselines_ran = False
@@ -371,6 +389,8 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
 
             for res in top:
                 rid = res["resume_id"]
+                if res["s_cv"] is None:   # không lưu dòng không có điểm: fusion làm float(s_cv_final)
+                    continue
                 dbx.upsert_screening_result(
                     conn, job_id=job_id, resume_id=rid,
                     s_cv_tfidf=tfidf_map.get(rid) if baselines_ran else None,
@@ -385,7 +405,7 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
                              payload={"job_id": job_id, "top_k": body.top_k,
                                       "n_resumes": len(df), "async": True})
         _SCREENING_JOBS[run_id].update(status="done", count=len(top),
-                                       results=top)
+                                       ranker=ranker, results=top)
     except Exception as e:
         _SCREENING_JOBS[run_id].update(status="error",
                                        note=f"{type(e).__name__}: {e}")
