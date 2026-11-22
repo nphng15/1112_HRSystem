@@ -21,6 +21,7 @@ from backend.app.parser.text_cleaner import TextCleaner
 from backend.app.rag.embedder import Embedder
 from backend.app.rag.greedy_matching import GreedyMatcher
 from backend.app.rag.neural_ranker import NeuralRanker
+from backend.app.rag.fsegnn_pjf_ranker import FSEGNNPJFRanker
 from backend.app.rag.baseline_matching import TFIDFBaselineMatcher
 from backend.app.rag.keyword_baseline import KeywordBaselineMatcher
 from backend.app.rag.fusion import (
@@ -50,6 +51,7 @@ _cleaner = TextCleaner()
 _embedder = Embedder()
 _greedy = GreedyMatcher(embedder=_embedder)
 _neural = NeuralRanker()   # nạp mô hình lười, ở lần xếp hạng đầu tiên
+_fsegnn_pjf = FSEGNNPJFRanker()  # checkpoint nạp ở lần xếp hạng đầu tiên
 _tfidf = TFIDFBaselineMatcher()
 _keyword = KeywordBaselineMatcher()
 _llm = LLM()
@@ -71,7 +73,7 @@ class JobIn(BaseModel):
 class ScreeningRunIn(BaseModel):
     top_k: int = Field(default=10, ge=1, le=100)
     use_baselines: bool = True
-    # "greedy" (GreedyMatcher) | "neural" (NeuralRanker). None -> biến môi trường HR_RANKER, mặc định "greedy".
+    # "greedy" | "neural" | "fsegnn-pjf". None -> HR_RANKER, mặc định "greedy".
     ranker: Optional[str] = None
 
 
@@ -338,10 +340,10 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
             jd_skills = job["required_skills"] or ""
 
             ranker = body.ranker or os.environ.get("HR_RANKER", "greedy")
-            if ranker not in ("greedy", "neural"):
+            if ranker not in ("greedy", "neural", "fsegnn-pjf"):
                 raise ValueError(f"ranker không hợp lệ: {ranker!r}")
 
-            if ranker != "neural":  # NeuralRanker tự mã hóa bằng MiniLM riêng, không dùng embedding này
+            if ranker not in ("neural", "fsegnn-pjf"):  # hai ranker neural tự mã hóa riêng
                 # Cache embedding per CV: encode 1 lần, lưu DB, upsert VectorStore
                 _SCREENING_JOBS[run_id]["note"] = "embedding..."
                 texts = df["Resume_str"].tolist()
@@ -363,6 +365,12 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
             if ranker == "neural":
                 # top_k <= 30: từ hạng 31 trở đi NeuralRanker không có s_cv (None), fusion không đọc được
                 top = _neural.rank_candidates(
+                    df, job_description=jd_text, job_skills=jd_skills,
+                    text_column="Resume_anon", id_column="ID",
+                    category_column="Category", top_k=min(body.top_k, 30))
+            elif ranker == "fsegnn-pjf":
+                # Giữ cùng hợp đồng API với NeuralRanker: chỉ persist Top-30.
+                top = _fsegnn_pjf.rank_candidates(
                     df, job_description=jd_text, job_skills=jd_skills,
                     text_column="Resume_anon", id_column="ID",
                     category_column="Category", top_k=min(body.top_k, 30))
@@ -399,7 +407,9 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
                     s_cv_greedy=res["skill_coverage"],
                     s_cv_final=res["s_cv"],
                     matched_skills=res["matched_skills"],
-                    rank=res["rank"],
+                    rank=res["rank"], ranker_name=ranker,
+                    model_version=res.get("model_version") or (
+                        "neural-minilm-ce-seed13" if ranker == "neural" else "greedy-v1"),
                 )
             dbx.insert_audit(conn, actor="api", action="run_screening",
                              payload={"job_id": job_id, "top_k": body.top_k,

@@ -22,6 +22,16 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
+async function responseError(res: Response, fallback: string): Promise<Error> {
+  const body = await res.text();
+  try {
+    const parsed = JSON.parse(body);
+    return new Error(parsed.detail || fallback);
+  } catch {
+    return new Error(body || fallback);
+  }
+}
+
 // ---- Health ----
 export const getHealth = () => fetch("/health", { cache: "no-store" })
   .then((r) => r.json() as Promise<Health>);
@@ -47,15 +57,21 @@ export async function uploadResume(
   if (meta.email) fd.append("email", meta.email);
   if (meta.job_id) fd.append("job_id", meta.job_id);
   const res = await fetch(`${BASE}/resumes`, { method: "POST", body: fd });
-  if (!res.ok) throw new Error((await res.json()).detail || `upload ${res.status}`);
+  if (!res.ok) throw await responseError(res, `upload ${res.status}`);
   return res.json();
 }
 
 // ---- Screening ----
-export const runScreening = (jobId: string, topK = 10, useBaselines = true) =>
-  req<{ count: number; results: ScreeningResult[] }>(
+export type RankerName = "greedy" | "neural" | "fsegnn-pjf";
+
+export const runScreening = (jobId: string, topK = 10, useBaselines = true, ranker?: RankerName) =>
+  req<{ run_id: string; job_id: string; status: "queued" }>(
     `/screening/top-k/${jobId}`,
-    { method: "POST", body: JSON.stringify({ top_k: topK, use_baselines: useBaselines }) });
+    { method: "POST", body: JSON.stringify({ top_k: topK, use_baselines: useBaselines, ranker }) });
+
+export const getScreeningRun = (runId: string) =>
+  req<{ run_id: string; status: "queued" | "running" | "done" | "error"; count?: number; ranker?: RankerName; results?: ScreeningResult[]; note?: string }>(
+    `/screening/run/${runId}`);
 
 export const getScreening = (jobId: string, topK?: number) =>
   req<{ results: ScreeningResult[] }>(
@@ -151,7 +167,7 @@ export async function bulkUploadResumes(files: File[], jobId?: string) {
   files.forEach((f) => fd.append("files", f));
   if (jobId) fd.append("job_id", jobId);
   const res = await fetch(`${BASE}/resumes/bulk`, { method: "POST", body: fd });
-  if (!res.ok) throw new Error((await res.json()).detail || `bulk ${res.status}`);
+  if (!res.ok) throw await responseError(res, `bulk ${res.status}`);
   return res.json() as Promise<{ uploaded: number; failed: number; results: any[] }>;
 }
 

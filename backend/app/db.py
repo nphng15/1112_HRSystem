@@ -153,16 +153,27 @@ def upsert_screening_result(conn: sqlite3.Connection, job_id: str, resume_id: st
                             s_cv_tfidf: float, s_cv_keyword: float,
                             s_cv_sbert: float, s_cv_greedy: float,
                             s_cv_final: float, matched_skills: Any,
-                            rank: int) -> str:
+                            rank: int, ranker_name: str = "greedy",
+                            model_version: Optional[str] = None) -> str:
+    _ensure_screening_provenance(conn)
     sid = _new_id()
     conn.execute(
         "INSERT INTO screening_results (screening_id, job_id, resume_id, s_cv_tfidf,"
-        " s_cv_keyword, s_cv_sbert, s_cv_greedy, s_cv_final, matched_skills, rank)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?)",
+        " s_cv_keyword, s_cv_sbert, s_cv_greedy, s_cv_final, matched_skills, rank, ranker_name, model_version)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
         (sid, job_id, resume_id, s_cv_tfidf, s_cv_keyword, s_cv_sbert,
-         s_cv_greedy, s_cv_final, _json_dumps(matched_skills), rank),
+         s_cv_greedy, s_cv_final, _json_dumps(matched_skills), rank, ranker_name, model_version),
     )
     return sid
+
+
+def _ensure_screening_provenance(conn: sqlite3.Connection) -> None:
+    """Add provenance columns for existing SQLite databases without data loss."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(screening_results)")}
+    if "ranker_name" not in columns:
+        conn.execute("ALTER TABLE screening_results ADD COLUMN ranker_name TEXT NOT NULL DEFAULT 'greedy'")
+    if "model_version" not in columns:
+        conn.execute("ALTER TABLE screening_results ADD COLUMN model_version TEXT")
 
 
 def list_screening_for_job(conn: sqlite3.Connection, job_id: str,
