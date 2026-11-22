@@ -40,3 +40,18 @@ def test_rank_candidates_returns_fit_probabilities():
     out = FSEGNNPJFRanker().rank_candidates(rows, "Data engineer with Python SQL ETL", top_k=2)
     assert [item["rank"] for item in out] == [1, 2]
     assert all(0 <= item["s_cv"] <= 1 and item["model"] == "fsegnn-pjf" for item in out)
+
+
+@pytest.mark.skipif(not os.environ.get("FSEGNN_PJF_MODEL_PATH"), reason="set FSEGNN_PJF_MODEL_PATH to run checkpoint test")
+def test_real_minilm_top_30_then_fsegnn_rerank():
+    rows = pd.DataFrame({
+        "ID": [str(index) for index in range(31)],
+        "Category": ["IT"] * 31,
+        "Resume_str": [f"Skills\nPython SQL ETL candidate {index}" for index in range(31)],
+    })
+
+    out = FSEGNNPJFRanker().rank_candidates(rows, "Data engineer with Python SQL ETL", top_k=30)
+
+    assert len(out) == 30
+    assert all(item["stage"] == "fsegnn" and item["doc_sim"] is not None for item in out)
+    assert all(0 <= item["s_cv"] <= 1 for item in out)
