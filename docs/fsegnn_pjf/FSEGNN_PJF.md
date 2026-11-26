@@ -51,6 +51,8 @@ Checkpoint được tạo bởi notebook `fsegnn_pjf.ipynb` với các cấu hì
 
 **Nơi lưu.** Không commit checkpoint vào Git. Đặt file tại vị trí local, mặc định là:
 
+Tải checkpoint `fsegnn_pjf.pt` từ [Google Drive](https://drive.google.com/file/d/1ZNV2QmopDSrIQ3YSU5cL1hAEihx0yxci/view?usp=sharing). Sau khi tải hoặc mount Drive, đặt file theo đường dẫn dưới đây hoặc cấu hình `FSEGNN_PJF_MODEL_PATH`. Các file `fsegnn_pjf/*.pt`, bao gồm bản gốc local, được `.gitignore` loại khỏi source control.
+
 ```text
 fsegnn_pjf/fsegnn_pjf.pt
 ```
