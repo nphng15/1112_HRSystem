@@ -94,6 +94,26 @@ Khi `top_k` lớn hơn 30 và số CV lớn hơn 30, các CV không qua Tầng 1
 
 **Điểm chỉ dùng để xếp hạng và tham khảo.** Không dùng ngưỡng cố định để kết luận phù hợp hay không: điểm phụ thuộc mạnh vào từng JD (NB07). Thang điểm này cũng khác `s_cv` của `GreedyMatcher` (độ phủ kỹ năng), nên không so sánh trực tiếp giá trị giữa hai bộ xếp hạng; so sánh bằng các chỉ số thứ hạng (NDCG, MRR, Recall@k).
 
+## Cấu hình và khác biệt so với bài báo
+
+Các thiết lập dưới đây lấy từ code huấn luyện và đánh giá (`research/neural_ranking/notebooks_v2/build_nb04.py`, `build_nb05.py`, `build_nb13.py`, `v2_utils.py`, `notebooks/train_utils.py`) và đã được đối chiếu với `neural_ranker.py`: các giá trị khớp nhau. Nhiều thiết lập là **lựa chọn của nhóm**, không phải giá trị mặc định hay kết luận rút ra từ bài báo.
+
+| Hạng mục | Giá trị | Ghi chú |
+|---|---|---|
+| `max_seq_length` của MiniLM (Tầng 1) | 512 | `MAX_SEQ = 512` trong NB05 và NB13; `neural_ranker.py` dùng cùng giá trị. Mặc định của `all-MiniLM-L6-v2` là 256 (đo trực tiếp bằng `SentenceTransformer`; `max_position_embeddings` là 512). Chọn 512 là quyết định của nhóm, chưa có ablation 256 và 512 |
+| Cách gộp vector JD (Tầng 1) | Chia JD thành đoạn 200 từ, mã hóa từng đoạn, **lấy trung bình** rồi chuẩn hóa (`encode_queries` trong `v2_utils.py`) | Quyết định của nhóm, chưa có ablation so với mã hóa toàn JD hoặc lấy `max` theo đoạn |
+| Cách gộp điểm theo CV (Tầng 1) | `max` theo đoạn CV | NB05 ghi "đọc CV theo đoạn và lấy đoạn khớp nhất, đúng cách đã chọn ở notebook 03". File `best.json` của NB03 không có trong thư mục `notebooks_v2` ở bản làm việc, nên giá trị `max` được lấy từ mô tả này và từ mặc định `"max"` trong NB13 |
+| Cross-Encoder: số nhãn | `num_labels = 1` (một logit mỗi cặp) | `load_cross_encoder` trong `train_utils.py`; `neural_ranker.py` nạp cùng cách. Checkpoint `ce_doan_seed13` có lớp `classifier` đầu ra 1 (`weight` kích thước [1, 384]) và `id2label` chỉ có `LABEL_0` |
+| Cross-Encoder: hàm mất mát | `binary_cross_entropy_with_logits` với nhãn mềm | `train_cross_encoder`; 2 epoch, batch 32, learning rate 2e-5 (NB04) |
+| Cắt chuỗi lúc huấn luyện và suy luận | `truncation="longest_first"`, `max_length=512` | Giống nhau ở `train_cross_encoder`, `ce_predict` và `_stage2`. Cặp (JD, đoạn CV) dài quá 512 token thì bỏ bớt token ở cuối của bên đang dài hơn, nên JD rất dài có thể mất phần đuôi |
+| Gộp điểm Cross-Encoder theo CV | `mean` theo đoạn | `best.json` của NB04 (`variant = doan`, `how = mean`) |
+| Nhãn mềm | No Fit = 0, Potential Fit = 0,5, Good Fit = 1 (`SOFT` trong `build_nb01.py`) | **Lựa chọn của nhóm**: cho mô hình biết mức trung gian nằm giữa hai đầu. Không dẫn công trình nào làm căn cứ cho giá trị 0,5 |
+| Văn bản đầu vào lúc chạy thật | `anonymized_text` (đã thay email, số điện thoại, tên, địa chỉ, tên trường... bằng `[EMAIL]`, `[PHONE]`, `[NAME]`, `[LOCATION]`, `[COLLEGE]`...) | Mô hình được huấn luyện và đánh giá trên **văn bản gốc, chưa ẩn thông tin cá nhân**. Chưa đo ảnh hưởng của sự khác biệt này đến chất lượng xếp hạng |
+
+**Đầu vào của hai bộ xếp hạng không giống nhau.** `greedy` đọc `cleaned_text` (viết thường, bỏ stopword, một dòng), còn `neural` đọc `anonymized_text` (còn xuống dòng và chữ hoa, đã ẩn thông tin cá nhân). Khi so sánh hai bộ xếp hạng, báo cáo cần ghi rõ điều này.
+
+**Trạng thái.** NeuralRanker là bộ xếp hạng thử nghiệm: `greedy` vẫn là mặc định. Chưa nên bật `neural` làm mặc định, hoặc dùng kết quả để kết luận `neural` tốt hơn `greedy`, trước khi hoàn thành các mục trong phần "Việc tiếp theo".
+
 ## Ghi chú cho người review và merge
 
 1. **Thang điểm `s_cv` thay đổi khi dùng `neural`.** `s_cv` của `GreedyMatcher` là `w_doc * doc_sim + w_skill * độ phủ kỹ năng`; `s_cv` của NeuralRanker là sigmoid của logit Cross-Encoder. Công thức fusion không đổi (`S_Final = alpha * s_cv + beta * s_interview`, với `alpha`, `beta` lấy từ từng job), nhưng giá trị `s_cv` đưa vào đã được tính theo cách khác, nên phân bố điểm có thể khác. Nếu `alpha`, `beta` mặc định (0,5 / 0,5) được chọn khi dùng `GreedyMatcher`, cần xem lại chúng còn phù hợp không, và cờ lệch điểm (`is_discrepancy_flag`, so `s_cv` với `s_interview`) cũng có thể xuất hiện khác trước. Trong lần chạy thử 6 CV, khoảng điểm của hai bộ gần nhau (0,06–0,90 so với 0,09–0,98) nhưng chưa đủ dữ liệu để kết luận. Do đó mặc định vẫn là `greedy`, `neural` chỉ bật khi chọn.
@@ -117,3 +137,13 @@ Khi `top_k` lớn hơn 30 và số CV lớn hơn 30, các CV không qua Tầng 1
 - `research/neural_ranking/neural_ranker_check.py`: đoạn CV/JD khớp 100% đầu ra NB01 (0/643 CV và 0/351 JD lệch); NDCG@10 theo cách A khớp NB04 seed 13: dev 0,7503 (NB04: 0,7506), test 0,8044 (NB04: 0,8044).
 - `tests/test_neural_ranker.py`: chia đoạn, hình dạng kết quả, thứ tự, nhánh Tầng 1 (cần `NEURAL_CE_PATH`; tự bỏ qua nếu chưa có mô hình).
 - Chạy thử đầu-cuối qua API (DB tạm, mô hình thật): xem mục 9 của [NEURAL_RANKER_FLOW.md](NEURAL_RANKER_FLOW.md).
+
+## Việc tiếp theo
+
+Số liệu tham chiếu của Tầng 1 (NB05, `ket_qua_nb05/pipeline/tang1_dev.csv`, tập dev, trung bình 3 seed, Tầng 1 là `MiniLM gốc`): Recall@30 = 0,246 (chỉ tính Good Fit); recall_fit@30 = 0,213 (tính Good Fit và Potential Fit).
+
+1. **Đo golden với văn bản gốc và văn bản đã ẩn PII**, để biết việc đưa `anonymized_text` vào mô hình (đã huấn luyện trên văn bản gốc) làm thay đổi NDCG, MRR, Recall@k bao nhiêu. Cần làm trước khi dùng kết quả để báo cáo hoặc bật `neural` mặc định.
+2. **Ablation `max_seq_length` 256 và 512** cho MiniLM ở Tầng 1.
+3. **Ablation cách gộp vector JD ở Tầng 1:** trung bình các đoạn (đang dùng), mã hóa toàn JD, và `max` theo đoạn.
+4. **Gộp `_stage1` với PR #7.** Nhánh `feature/fsegnn-pjf-ranking` có một bản `_stage1` riêng, ghi chú là cùng cách truy hồi MiniLM theo đoạn với `NeuralRanker._stage1`. Nên giữ một bản dùng chung để hai nơi không lệch nhau khi một bên đổi.
+5. **Thử cách chia ngân sách token cố định cho cặp (JD, đoạn CV)** (ví dụ 256 token mỗi bên) thay cho `longest_first`, vì `longest_first` có thể cắt cả JD lẫn đoạn CV.
