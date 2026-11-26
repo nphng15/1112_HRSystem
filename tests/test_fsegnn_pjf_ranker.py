@@ -12,6 +12,15 @@ def test_tokenize_matches_training_notebook():
     assert len(tokenize("word " * 500)) == 384
 
 
+def test_adjacency_matches_training_notebook_all_position_policy():
+    ids = [2, 3, 4, 5]
+    adjacency = FSEGNNPJFRanker._adj(ids, {(2, 5): 1.25})
+
+    assert adjacency[0, 3] == pytest.approx(1.25)
+    assert adjacency[0, 1] == 0
+    assert np.diag(adjacency).sum() == 0
+
+
 def test_stage1_sends_only_top_30_to_fsegnn(monkeypatch):
     rows = pd.DataFrame({
         "ID": [str(index) for index in range(31)],
@@ -40,6 +49,7 @@ def test_rank_candidates_returns_fit_probabilities():
     out = FSEGNNPJFRanker().rank_candidates(rows, "Data engineer with Python SQL ETL", top_k=2)
     assert [item["rank"] for item in out] == [1, 2]
     assert all(0 <= item["s_cv"] <= 1 and item["model"] == "fsegnn-pjf" for item in out)
+    assert all(item["model_version"] == "fsegnn-pjf-fold-2-384-v1" for item in out)
 
 
 @pytest.mark.skipif(not os.environ.get("FSEGNN_PJF_MODEL_PATH"), reason="set FSEGNN_PJF_MODEL_PATH to run checkpoint test")

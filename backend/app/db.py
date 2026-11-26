@@ -13,7 +13,8 @@ def _new_id() -> str:
 
 
 @contextmanager
-def get_conn(db_path: str = DB_PATH) -> Iterator[sqlite3.Connection]:
+def get_conn(db_path: Optional[str] = None) -> Iterator[sqlite3.Connection]:
+    db_path = db_path or os.environ.get("HR_DB_PATH", DB_PATH)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")

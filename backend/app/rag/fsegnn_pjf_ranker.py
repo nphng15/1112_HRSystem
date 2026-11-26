@@ -21,11 +21,10 @@ PAD, UNK = 0, 1
 CONFIG = {"embedding_dim": 128, "cooc_window": 2, "gat_hidden": 128,
           "gat_heads": 8, "diff_layers": 2, "diff_heads": 8,
           "diff_ffn": 2048, "lambda_init": .8, "kan_grid_size": 5,
-          "kan_degree": 3, "n_classes": 2, "dropout": .25,
-          "max_tokens": 384}
+          "kan_degree": 3, "n_classes": 2, "dropout": .25}
 
 
-def tokenize(text: str, max_tokens: int = CONFIG["max_tokens"]) -> List[str]:
+def tokenize(text: str, max_tokens: int = 384) -> List[str]:
     """Tokenize exactly as the FSEGNN-PJF training notebook did."""
     return re.findall(r"[a-z]+(?:'[a-z]+)?|\d+", str(text).lower())[:max_tokens]
 
@@ -138,6 +137,7 @@ class FSEGNNPJFRanker:
         self._device, self.batch_size, self.top_k_stage1 = device, batch_size, top_k_stage1
         self.bi_model, self._bi = bi_model, None
         self._model, self._vocab, self._pmis = None, None, None
+        self._max_tokens, self._model_version = None, None
     @property
     def device(self):
         torch, _, _ = _torch()
@@ -148,10 +148,20 @@ class FSEGNNPJFRanker:
         path = Path(self.model_path)
         if not path.is_file(): raise FileNotFoundError(f"FSEGNN-PJF checkpoint not found: {path}. Set FSEGNN_PJF_MODEL_PATH.")
         torch, _, _ = _torch(); ckpt = torch.load(path, map_location="cpu", weights_only=False)
-        required = {"state_dict", "vocab", "pmis", "embedding"}
-        if not isinstance(ckpt, dict) or not required.issubset(ckpt): raise ValueError("Invalid FSEGNN-PJF checkpoint: expected state_dict, vocab, pmis, embedding.")
+        required = {"state_dict", "vocab", "pmis", "embedding", "metadata"}
+        if not isinstance(ckpt, dict) or not required.issubset(ckpt): raise ValueError("Invalid FSEGNN-PJF checkpoint: expected state_dict, vocab, pmis, embedding, metadata. Retrain/export it with the current notebook.")
+        metadata = ckpt["metadata"]
+        metadata_required = {"model_version", "fold_id", "fold_scheme_total", "max_tokens",
+                             "cooc_window", "graph_policy", "pmi_scope", "word2vec"}
+        if not isinstance(metadata, dict) or not metadata_required.issubset(metadata):
+            raise ValueError(f"Invalid FSEGNN-PJF checkpoint metadata: expected {sorted(metadata_required)}.")
+        if not isinstance(metadata["max_tokens"], int) or metadata["max_tokens"] <= 0:
+            raise ValueError("Invalid FSEGNN-PJF checkpoint metadata: max_tokens must be a positive integer.")
+        if metadata["graph_policy"] != "all_positions_with_known_pmi":
+            raise ValueError(f"Unsupported FSEGNN-PJF graph policy: {metadata['graph_policy']!r}.")
         model = _model_class()(len(ckpt["vocab"]), embedding_matrix=ckpt["embedding"]); model.load_state_dict(ckpt["state_dict"])
         self._model, self._vocab, self._pmis = model.to(self.device).eval(), ckpt["vocab"], ckpt["pmis"]
+        self._max_tokens, self._model_version = metadata["max_tokens"], metadata["model_version"]
     def _load_bi(self):
         if self._bi is None:
             from sentence_transformers import SentenceTransformer
@@ -173,7 +183,7 @@ class FSEGNNPJFRanker:
                 scores[index] = similarities[offset:offset + len(chunks)].max()
             offset += len(chunks)
         return scores
-    def _ids(self, text: str) -> List[int]: return [self._vocab.get(t, UNK) for t in tokenize(text)] or [UNK]
+    def _ids(self, text: str) -> List[int]: return [self._vocab.get(t, UNK) for t in tokenize(text, self._max_tokens)] or [UNK]
     @staticmethod
     def _adj(ids: Sequence[int], pmi: Dict[Tuple[int, int], float]) -> np.ndarray:
         arr = np.zeros((len(ids), len(ids)), dtype=np.float32)
@@ -209,7 +219,7 @@ class FSEGNNPJFRanker:
             rows.append({"resume_id": str(row[id_column]), "category": row.get(category_column),
                          "s_cv": float(score), "doc_sim": None if stage1 is None else float(stage1[index]),
                          "skill_coverage": None, "matched_skills": [], "model": "fsegnn-pjf",
-                         "model_version": "fsegnn-pjf-fold-1", "stage": "fsegnn",
+                         "model_version": self._model_version, "stage": "fsegnn",
                          "n_chunks": len(chunks[index])})
         rows.sort(key=lambda item: item["s_cv"], reverse=True)
         for rank, row in enumerate(rows[:top_k], 1): row["rank"] = rank
