@@ -17,9 +17,12 @@ services:
       HR_CORS_ORIGINS: http://localhost:3000,http://frontend:3000
       OLLAMA_HOST: ${OLLAMA_HOST:-http://localhost:11434}
       HR_WHISPER_MODEL: ${HR_WHISPER_MODEL:-base}
+      FSEGNN_PJF_MODEL_PATH: /models/fsegnn_pjf/fsegnn_pjf.pt
     volumes:
       - hr_data:/app/data                  # SQLite persist
       - ../data:/app/data_host:ro          # (optional) mount data mẫu
+      - ../fsegnn_pjf:/models/fsegnn_pjf:ro # FSEGNN-PJF checkpoint
+    command: ["sh", "-c", "python -c \"import os; from scripts.init_db import init_db; init_db(os.environ['HR_DB_PATH'], 'backend/app/db/schema.sql')\" && uvicorn backend.app.main:app --host 0.0.0.0 --port 8000"]
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
@@ -37,6 +40,7 @@ services:
       - "3000:3000"
     environment:
       NEXT_PUBLIC_API_URL: http://backend:8000
+      INTERNAL_API_URL: http://backend:8000
     depends_on:
       backend:
         condition: service_healthy

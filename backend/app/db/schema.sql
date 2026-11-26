@@ -79,6 +79,8 @@ CREATE TABLE IF NOT EXISTS screening_results (
     s_cv_final      REAL,                            -- diem chinh thuc dung cho fusion
     matched_skills  TEXT,                            -- JSON: [{cv_skill, jd_skill, similarity}]
     rank            INTEGER,
+    ranker_name     TEXT NOT NULL DEFAULT 'greedy',  -- greedy | neural | fsegnn-pjf
+    model_version   TEXT,
     created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_screening_job   ON screening_results(job_id, rank);

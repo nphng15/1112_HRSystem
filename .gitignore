@@ -85,3 +85,8 @@ htmlcov/
 *.cover
 .coverage
 .coverage.*
+
+# ---------- Neural Ranker: trong so mo hinh khong commit (GitHub gioi han 100 MB/file) ----------
+models/neural_ranker/
+*.safetensors
+/fsegnn_pjf/*.pt

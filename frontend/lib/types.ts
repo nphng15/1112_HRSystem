@@ -37,8 +37,8 @@ export interface ResumeListItem {
 export interface ScreeningResult {
   resume_id: string;
   category: string;
-  doc_sim: number;
-  skill_coverage: number;
+  doc_sim: number | null;
+  skill_coverage: number | null;
   s_cv: number;
   rank: number;
   matched_skills: MatchedSkill[];
@@ -50,6 +50,8 @@ export interface ScreeningResult {
   s_cv_sbert?: number;
   s_cv_greedy?: number;
   s_cv_final?: number;
+  ranker_name?: "greedy" | "neural" | "fsegnn-pjf";
+  model_version?: string | null;
   full_name?: string;
   email?: string;
   original_filename?: string;

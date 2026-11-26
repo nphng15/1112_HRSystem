@@ -12,6 +12,7 @@ pandas>=2.2.0
 numpy>=1.26.0
 
 # --- NLP / ML ---
+torch>=2.2.0                    # FSE-GNN-PJF inference
 scikit-learn>=1.5.0
 sentence-transformers>=3.0.0    # SBERT all-MiniLM-L6-v2
 nltk>=3.9.0

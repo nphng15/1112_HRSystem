@@ -6,9 +6,11 @@ import {
   createJob,
   uploadResume,
   runScreening,
+  getScreeningRun,
   getScreening,
   bulkUploadResumes,
 } from "@/lib/api";
+import type { RankerName } from "@/lib/api";
 import type { Job, ScreeningResult } from "@/lib/types";
 
 export default function JobsPage() {
@@ -16,6 +18,7 @@ export default function JobsPage() {
   const [sel, setSel] = useState<Job | null>(null);
   const [results, setResults] = useState<ScreeningResult[]>([]);
   const [screening, setScreening] = useState(false);
+  const [ranker, setRanker] = useState<RankerName>("greedy");
   const [msg, setMsg] = useState("");
   const [msgType, setMsgType] = useState<"info" | "error">("info");
 
@@ -49,9 +52,21 @@ export default function JobsPage() {
     setScreening(true);
     setMsg("");
     try {
-      const r = await runScreening(sel.job_id, 10, true);
-      setResults(r.results || []);
-      setMsg(`Đã hoàn tất sàng lọc cho ${r.count ?? r.results?.length ?? 0} hồ sơ ứng viên`);
+      const run = await runScreening(sel.job_id, 10, true, ranker);
+      let completed = false;
+      for (let attempt = 0; attempt < 180; attempt += 1) {
+        const progress = await getScreeningRun(run.run_id);
+        if (progress.status === "error") throw new Error(progress.note || "Screening thất bại");
+        if (progress.status === "done") {
+          const saved = await getScreening(sel.job_id, 30);
+          setResults(saved.results || progress.results || []);
+          setMsg(`Đã hoàn tất sàng lọc ${progress.count ?? 0} hồ sơ bằng ${progress.ranker || ranker}`);
+          completed = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      if (!completed) throw new Error("Screening quá thời gian chờ; hãy tải lại kết quả sau ít phút.");
       setMsgType("info");
     } catch (e: any) {
       setMsg(e.message);
@@ -184,15 +199,28 @@ export default function JobsPage() {
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    Thuật toán Greedy One-to-One Matching kết hợp SBERT Document Similarity
+                    Chọn ranker trước khi chạy; Neural và FSEGNN-PJF trả tối đa Top-30.
                   </div>
                 </div>
 
-                <button
-                  onClick={doScreening}
-                  disabled={screening}
-                  className="btn-primary text-xs"
-                >
+                <div className="flex items-center gap-2">
+                  <label className="text-[10px] text-slate-400" htmlFor="screening-ranker">Ranker</label>
+                  <select
+                    id="screening-ranker"
+                    className="inp py-1 text-xs"
+                    value={ranker}
+                    onChange={(event) => setRanker(event.target.value as RankerName)}
+                    disabled={screening}
+                  >
+                    <option value="greedy">Greedy</option>
+                    <option value="neural">NeuralRanker</option>
+                    <option value="fsegnn-pjf">FSEGNN-PJF</option>
+                  </select>
+                  <button
+                    onClick={doScreening}
+                    disabled={screening}
+                    className="btn-primary text-xs"
+                  >
                   {screening ? (
                     <>
                       <svg className="w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
@@ -210,7 +238,8 @@ export default function JobsPage() {
                       Chạy Screening
                     </>
                   )}
-                </button>
+                  </button>
+                </div>
               </div>
 
               <div className="divide-y divide-edge max-h-[30rem] overflow-y-auto">

@@ -21,7 +21,6 @@ env/
 data/*.db
 data/processed/
 kaggel datasets/
-infra/
 docs/
 plans/
 eval/results/

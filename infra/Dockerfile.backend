@@ -14,15 +14,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # deps trước để cache layer
 COPY requirements.txt ./
-RUN pip install --upgrade pip && pip install -r requirements.txt
+# Install CPU-only PyTorch first; prevents sentence-transformers resolving CUDA wheels.
+RUN pip install --upgrade pip && \
+    pip install --index-url https://download.pytorch.org/whl/cpu torch && \
+    pip install -r requirements.txt
 
 # NLTK data (stopwords, punkt, wordnet) — pre-download để runtime offline
 RUN python -c "import nltk; [nltk.download(r, quiet=True) for r in ['stopwords','wordnet','punkt','averaged_perceptron_tagger']]"
 
 # source
 COPY backend ./backend
+COPY infra ./infra
 COPY eval ./eval
 COPY scripts ./scripts
+COPY tests ./tests
 
 # tạo thư mục DB (volume mount vào đây)
 RUN mkdir -p /app/data
