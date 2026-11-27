@@ -3,7 +3,7 @@
 import type {
   Job, Candidate, ResumeListItem, ScreeningResult, Transcript,
   Evaluation, FusionResult, InterviewSession, Explainability,
-  Health, AnswerResult,
+  Health, AnswerResult, RankerConfig,
 } from "./types";
 
 const BASE = "/api/v1";
@@ -34,9 +34,16 @@ export const createJob = (body: Partial<Job>) =>
   req<Job>(`/jobs`, { method: "POST", body: JSON.stringify(body) });
 
 // ---- Candidates / Resumes ----
-export const listCandidates = () => req<Candidate[]>(`/candidates`);
+export const listCandidates = (jobId?: string) =>
+  req<Candidate[]>(`/candidates${jobId ? `?job_id=${encodeURIComponent(jobId)}` : ""}`);
 export const listResumes = (jobId?: string) =>
   req<ResumeListItem[]>(`/resumes${jobId ? `?job_id=${jobId}` : ""}`);
+
+// ---- Database Admin ----
+export const clearDatabase = () =>
+  req<{ ok: boolean; deleted: Record<string, number> }>(`/db/clear`, {
+    method: "POST",
+  });
 
 export async function uploadResume(
   file: File, meta: { full_name?: string; email?: string; job_id?: string }
@@ -52,14 +59,72 @@ export async function uploadResume(
 }
 
 // ---- Screening ----
-export const runScreening = (jobId: string, topK = 10, useBaselines = true) =>
-  req<{ count: number; results: ScreeningResult[] }>(
-    `/screening/top-k/${jobId}`,
-    { method: "POST", body: JSON.stringify({ top_k: topK, use_baselines: useBaselines }) });
+export const getScreeningRun = (runId: string) =>
+  req<{
+    run_id: string;
+    status: "queued" | "running" | "done" | "error";
+    note?: string;
+    count?: number;
+    ranker?: string;
+    results?: ScreeningResult[];
+  }>(`/screening/run/${runId}`);
+
+export async function runScreening(
+  jobId: string,
+  topK = 10,
+  useBaselines = true,
+  ranker?: string
+): Promise<{ count: number; ranker?: string; results: ScreeningResult[] }> {
+  const payload: Record<string, any> = { top_k: topK, use_baselines: useBaselines };
+  if (ranker) payload.ranker = ranker;
+
+  const init = await req<any>(`/screening/top-k/${jobId}`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+  if (Array.isArray(init.results)) {
+    return init;
+  }
+  const runId: string | undefined = init.run_id;
+  if (!runId) {
+    return { count: 0, results: [] };
+  }
+
+  // Poll background screening worker until done/error
+  for (let i = 0; i < 240; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    const st = await getScreeningRun(runId);
+    if (st.status === "done") {
+      return {
+        count: st.count ?? st.results?.length ?? 0,
+        ranker: st.ranker,
+        results: st.results || [],
+      };
+    }
+    if (st.status === "error") {
+      throw new Error(st.note || "Screening failed");
+    }
+  }
+  throw new Error("Screening timeout");
+}
 
 export const getScreening = (jobId: string, topK?: number) =>
   req<{ results: ScreeningResult[] }>(
     `/screening/${jobId}${topK ? `?top_k=${topK}` : ""}`);
+
+// ---- Ranker Config (Hotswap Matching Model) ----
+export const getRankerConfig = () => req<RankerConfig>(`/ranker/config`);
+
+export const setRankerConfig = (body: {
+  ranker: string;
+  neural_ce_path?: string;
+  fsegnn_model_path?: string;
+}) =>
+  req<RankerConfig>(`/ranker/config`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 
 // ---- Interviews ----
 export const listInterviews = (jobId?: string) =>
@@ -145,14 +210,47 @@ export const getStatus = () =>
     sessions_ram: number;
   }>(`/status`);
 
-// ---- R1 Bulk upload ----
-export async function bulkUploadResumes(files: File[], jobId?: string) {
-  const fd = new FormData();
-  files.forEach((f) => fd.append("files", f));
-  if (jobId) fd.append("job_id", jobId);
-  const res = await fetch(`${BASE}/resumes/bulk`, { method: "POST", body: fd });
-  if (!res.ok) throw new Error((await res.json()).detail || `bulk ${res.status}`);
-  return res.json() as Promise<{ uploaded: number; failed: number; results: any[] }>;
+// ---- R1 Bulk upload (batched để tránh giới hạn body / timeout của Next.js proxy) ----
+export async function bulkUploadResumes(
+  files: File[],
+  jobId?: string,
+  onProgress?: (done: number, total: number) => void,
+  batchSize = 15
+) {
+  let uploaded = 0;
+  let failed = 0;
+  const results: any[] = [];
+
+  for (let i = 0; i < files.length; i += batchSize) {
+    const chunk = files.slice(i, i + batchSize);
+    const fd = new FormData();
+    chunk.forEach((f) => fd.append("files", f));
+    if (jobId) fd.append("job_id", jobId);
+
+    const res = await fetch(`${BASE}/resumes/bulk`, { method: "POST", body: fd });
+    if (!res.ok) {
+      let detail = `bulk ${res.status}`;
+      try {
+        const j = await res.json();
+        detail = j.detail || detail;
+      } catch {
+        const txt = await res.text().catch(() => "");
+        if (txt) detail = `${res.status}: ${txt.slice(0, 120)}`;
+      }
+      throw new Error(detail);
+    }
+    const data = (await res.json()) as {
+      uploaded: number;
+      failed: number;
+      results: any[];
+    };
+    uploaded += data.uploaded || 0;
+    failed += data.failed || 0;
+    if (Array.isArray(data.results)) results.push(...data.results);
+    onProgress?.(Math.min(i + chunk.length, files.length), files.length);
+  }
+
+  return { uploaded, failed, results };
 }
 
 // ---- R4 Export ----

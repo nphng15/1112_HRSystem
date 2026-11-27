@@ -205,12 +205,40 @@ function StartModal({
   onStarted: (id: string) => void;
 }) {
   const [jobId, setJobId] = useState(jobs[0]?.job_id || "");
+  const [sortedCands, setSortedCands] = useState<Candidate[]>(cands);
+  const [loadingCands, setLoadingCands] = useState(false);
   const [candId, setCandId] = useState(cands[0]?.candidate_id || "");
   const [mode, setMode] = useState<"text" | "voice">("text");
   const [maxQ, setMaxQ] = useState(6);
   const [seniority, setSeniority] = useState("mid");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (!jobId) {
+      setSortedCands(cands);
+      return;
+    }
+    let alive = true;
+    setLoadingCands(true);
+    listCandidates(jobId)
+      .then((list) => {
+        if (!alive) return;
+        setSortedCands(list);
+        if (list.length > 0) {
+          setCandId(list[0].candidate_id);
+        }
+      })
+      .catch(() => {
+        if (alive) setSortedCands(cands);
+      })
+      .finally(() => {
+        if (alive) setLoadingCands(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [jobId, cands]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -280,7 +308,14 @@ function StartModal({
         </div>
 
         <div className="space-y-1">
-          <label className="text-xs text-slate-300 font-medium">Hồ sơ Ứng viên *</label>
+          <div className="flex items-center justify-between">
+            <label className="text-xs text-slate-300 font-medium">
+              Hồ sơ Ứng viên * (xếp theo điểm matching)
+            </label>
+            {loadingCands && (
+              <span className="text-[10px] font-mono text-slate-400">Đang sắp xếp…</span>
+            )}
+          </div>
           <select
             className="inp text-xs"
             value={candId}
@@ -288,11 +323,18 @@ function StartModal({
             required
           >
             <option value="">— Chọn ứng viên trong hệ thống —</option>
-            {cands.map((c) => (
-              <option key={c.candidate_id} value={c.candidate_id}>
-                {c.full_name || c.email || `Ứng viên #${c.candidate_id.slice(0, 8)}`}
-              </option>
-            ))}
+            {sortedCands.map((c, idx) => {
+              const name = c.full_name || c.email || `Ứng viên #${c.candidate_id.slice(0, 8)}`;
+              const hasScore = c.s_cv_final != null;
+              const prefix = hasScore
+                ? `#${c.rank ?? idx + 1} · ${Number(c.s_cv_final).toFixed(3)}${c.ranker_name ? ` (${c.ranker_name})` : ""} — `
+                : "[Chưa chấm] ";
+              return (
+                <option key={c.candidate_id} value={c.candidate_id}>
+                  {prefix}{name}
+                </option>
+              );
+            })}
           </select>
         </div>
 

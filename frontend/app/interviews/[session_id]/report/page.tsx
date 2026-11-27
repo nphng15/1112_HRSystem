@@ -111,6 +111,10 @@ export default function ReportPage() {
 
   const f = data.fusion;
   const effective = f ? f.hr_override_score ?? f.s_final : null;
+  const transcriptById = new Map(
+    (data.transcript || []).map((t) => [t.transcript_id, t])
+  );
+  let turnEvalCounter = 0;
 
   return (
     <div className="p-8 w-full space-y-7">
@@ -385,16 +389,43 @@ export default function ReportPage() {
             {data.evaluations.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500">Chưa có lượt đánh giá nào.</div>
             ) : (
-              data.evaluations.map((e) => (
+              data.evaluations.map((e) => {
+                const matchedTurn = e.transcript_id
+                  ? transcriptById.get(e.transcript_id)
+                  : undefined;
+                if (e.transcript_id) turnEvalCounter += 1;
+                const evalOrder = turnEvalCounter;
+                return (
                 <div key={e.evaluation_id} className="p-3.5 space-y-2 hover:bg-panelLight/20 transition-colors">
-                  <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-slate-400 text-[11px] font-sans">
-                      {e.transcript_id ? "Đánh giá theo lượt" : "Tổng kết phiên"}
-                    </span>
-                    <span className="text-teal-light font-bold">
+                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {e.transcript_id ? (
+                        <>
+                          <span className="badge bg-accent/20 border border-accent/40 text-accent-light text-[10px] font-mono shrink-0">
+                            Câu #{evalOrder}
+                            {matchedTurn ? ` · Lượt #${matchedTurn.turn_index}` : ""}
+                          </span>
+                          <span className="text-slate-400 text-[11px] font-sans truncate">
+                            Đánh giá theo lượt
+                          </span>
+                        </>
+                      ) : (
+                        <span className="badge bg-teal-muted border border-teal/30 text-teal-light text-[10px] font-mono">
+                          Tổng kết phiên
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-teal-light font-bold shrink-0">
                       S_Int: {e.s_interview != null ? e.s_interview.toFixed(3) : "—"}
                     </span>
                   </div>
+
+                  {matchedTurn?.content && (
+                    <div className="text-[11px] text-slate-300 bg-ink/50 border border-edge/40 rounded px-2.5 py-1.5 truncate" title={matchedTurn.content}>
+                      <span className="text-slate-500 font-mono mr-1.5">Trả lời:</span>
+                      {matchedTurn.content}
+                    </div>
+                  )}
 
                   {e.relevance != null && (
                     <div className="grid grid-cols-4 gap-1.5 text-[10px] font-mono text-center">
@@ -423,7 +454,8 @@ export default function ReportPage() {
                     </div>
                   )}
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </section>

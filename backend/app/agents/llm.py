@@ -125,11 +125,15 @@ class LLM:
 
         # giữ tương thích: model/base_url/api_key có thể override env
         self.model = model or os.environ.get(
-            "HR_LLM_MODEL") or os.environ.get("HR_OLLAMA_MODEL", "qwen2.5:3b")
+            "HR_LLM_MODEL") or os.environ.get("HR_OLLAMA_MODEL", "gemma3:4b")
         self.base_url = base_url or os.environ.get(
             "HR_LLM_BASE_URL") or os.environ.get("OLLAMA_HOST", "http://localhost:11434")
-        self.api_key = api_key or os.environ.get("HR_LLM_API_KEY") or \
-            os.environ.get("HR_GEMINI_API_KEY", "")
+        self.api_key = (
+            api_key
+            or os.environ.get("HR_LLM_API_KEY")
+            or os.environ.get("HR_GEMINI_API_KEY")
+            or os.environ.get("GEMINI_API_KEY", "")
+        )
 
         self._client = None
         self._backend = None   # 'ollama' | 'openai' | 'gemini' | 'lmstudio' | 'rule'
