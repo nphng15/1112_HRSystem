@@ -1,0 +1,99 @@
+{
+  "document_version": "0.2-java-junior-draft",
+  "disclaimer": "Synthetic example, not tested against an LLM or validated for employment decisions. Question bank and rubrics require expert review.",
+  "profile": {
+    "profile_id": "java_developer_junior",
+    "role": "Java Developer",
+    "target_level": "junior",
+    "interview_language": "en",
+    "jd_summary": "Junior Java development with basic exception handling, Spring Boot, REST APIs and databases.",
+    "cv_summary": "Candidate lists a task management application built with Java and Spring Boot.",
+    "context_note": "Synthetic JD and CV; CV claims are context, not interview evidence."
+  },
+  "policy": {
+    "allow_hints": false,
+    "max_probes_per_criterion": 2,
+    "max_step_downs_per_stage": 1,
+    "max_redirects_per_stage": 1,
+    "difficulty_levels": {"1": "simpler question", "2": "target junior level in this example"},
+    "question_count_rule": "Count each newly delivered assessment question once; repeat delivery with the same question_id is not a new turn.",
+    "close_priority": "After the last answer is processed, max_turns takes precedence over criteria_covered; record both facts if applicable.",
+    "missing_fallback": "If no approved question is available, close with policy_exhausted or escalate to an operator.",
+    "human_review": true
+  },
+  "stages": [
+    {
+      "stage_id": "java_fundamentals",
+      "goal": "Explore basic application of Java objects and exception handling.",
+      "min_turns": 2,
+      "max_turns": 4,
+      "criteria": [
+        {"id": "oop_application", "required": true, "description": "Describe how classes and objects organize application data.", "illustrative_anchors": [{"rating": 1, "description": "Makes a specific materially incorrect claim about objects in the scenario."}, {"rating": 2, "description": "Explains an object representation and a practical reason for using it."}]},
+        {"id": "exception_handling", "required": true, "description": "Explain consequences and an appropriate response to an exception.", "illustrative_anchors": [{"rating": 1, "description": "Makes a specific materially incorrect claim about the given exception scenario."}, {"rating": 2, "description": "Explains a possible control-flow consequence and an appropriate handling approach."}]}
+      ],
+      "question_examples": [
+        {"id": "jf_initial_oop", "action": "INITIAL", "criterion_id": "oop_application", "difficulty": 2, "text": "How did you use classes and objects in your task management application?", "context_requirement": "Use only when the CV or candidate has supplied this project; otherwise use a neutral approved hypothetical."},
+        {"id": "jf_probe_oop", "action": "PROBE", "criterion_id": "oop_application", "difficulty": 2, "text": "How did you use Task objects to organize the application's data?", "context_requirement": "Use only when the candidate mentioned Task objects or the corresponding Task class."},
+        {"id": "jf_exception", "action": "NEXT_CRITERION", "criterion_id": "exception_handling", "difficulty": 2, "text": "How would you handle an exception that occurs while reading a file in Java?"},
+        {"id": "jf_exception_step_down", "action": "STEP_DOWN", "criterion_id": "exception_handling", "difficulty": 1, "text": "What can happen to a Java program when an exception is not handled?"}
+      ]
+    },
+    {
+      "stage_id": "project_api",
+      "goal": "Explore the candidate's basic understanding of API request flow and input validation.",
+      "min_turns": 2,
+      "max_turns": 4,
+      "criteria": [
+        {"id": "api_request_flow", "required": true, "description": "Describe main steps from request to response.", "illustrative_anchors": [{"rating": 1, "description": "Gives a materially incorrect account of the stated request flow."}, {"rating": 2, "description": "Describes the controller, service or processing, and a response."}]},
+        {"id": "validation", "required": true, "description": "Explain how to handle missing required input.", "illustrative_anchors": [{"rating": 1, "description": "Makes a materially incorrect recommendation for the stated invalid input."}, {"rating": 2, "description": "Checks required input and proposes an appropriate client error response."}]}
+      ],
+      "question_examples": [
+        {"id": "api_initial", "action": "INITIAL", "criterion_id": "api_request_flow", "difficulty": 2, "text": "What happens in your application when a client sends a request to create a task?", "context_requirement": "Use only if the task-management project context is provided; otherwise use a neutral hypothetical."},
+        {"id": "api_redirect", "action": "REDIRECT", "criterion_id": "api_request_flow", "difficulty": 2, "text": "Could you describe how the application processes a create-task request?"},
+        {"id": "api_validation", "action": "NEXT_CRITERION", "criterion_id": "validation", "difficulty": 2, "text": "What should your API do if a create-task request has a missing required title?"}
+      ]
+    }
+  ],
+  "worked_transcript": [
+    {"stage_id": "java_fundamentals", "turn": 1, "question_id": "jf_initial_oop", "answer_id": "s1_a1", "candidate_answer": "I used a Task class for the tasks.", "evaluation": {"answer_status": "answered", "relevance": "on_topic", "criterion_id": "oop_application", "evidence_status": "partial", "evidence_quote": "I used a Task class for the tasks.", "rating": null}, "next_action": "PROBE", "reason": "A class is named but its use and rationale are not explained."},
+    {"stage_id": "java_fundamentals", "turn": 2, "question_id": "jf_probe_oop", "answer_id": "s1_a2", "candidate_answer": "Each Task object represented one task with its title and status, so the application could manage each task as a separate item.", "evaluation": {"answer_status": "answered", "relevance": "on_topic", "criterion_id": "oop_application", "evidence_status": "sufficient", "evidence_quote": "Each Task object represented one task with its title and status, so the application could manage each task as a separate item.", "rating": 2}, "next_action": "NEXT_CRITERION", "reason": "OOP criterion covered; exception handling remains unassessed."},
+    {"stage_id": "java_fundamentals", "turn": 3, "question_id": "jf_exception", "answer_id": "s1_a3", "candidate_answer": "I don't know how I would handle that.", "evaluation": {"answer_status": "dont_know", "relevance": "on_topic", "criterion_id": "exception_handling", "evidence_status": "not_observed", "evidence_quote": null, "rating": null}, "next_action": "STEP_DOWN", "reason": "Explicit don't-know and a simpler question is available."},
+    {"stage_id": "java_fundamentals", "turn": 4, "question_id": "jf_exception_step_down", "answer_id": "s1_a4", "candidate_answer": "The program may stop, and the error can be shown to the user.", "evaluation": {"answer_status": "answered", "relevance": "on_topic", "criterion_id": "exception_handling", "evidence_status": "partial", "evidence_quote": "The program may stop, and the error can be shown to the user.", "rating": null}, "next_action": "CLOSE_STAGE", "exit_reason": "max_turns_reached", "reason": "The final turn was evaluated; evidence remains partial."},
+    {"stage_id": "project_api", "turn": 1, "question_id": "api_initial", "answer_id": "s2_a1", "candidate_answer": "I used Git and Docker while working on the project.", "evaluation": {"answer_status": "answered", "relevance": "off_topic", "criterion_id": "api_request_flow", "evidence_status": "not_observed", "evidence_quote": null, "rating": null}, "next_action": "REDIRECT", "reason": "The answer does not describe request processing."},
+    {"stage_id": "project_api", "turn": 2, "question_id": "api_redirect", "answer_id": "s2_a2", "candidate_answer": "The controller receives the request, the service creates the task, and the application returns a response to the client.", "evaluation": {"answer_status": "answered", "relevance": "on_topic", "criterion_id": "api_request_flow", "evidence_status": "sufficient", "evidence_quote": "The controller receives the request, the service creates the task, and the application returns a response to the client.", "rating": 2}, "next_action": "NEXT_CRITERION", "reason": "API flow is covered; validation remains unassessed."},
+    {"stage_id": "project_api", "turn": 3, "question_id": "api_validation", "answer_id": "s2_a3", "candidate_answer": "It should check the request and return a client error explaining that the title is required.", "evaluation": {"answer_status": "answered", "relevance": "on_topic", "criterion_id": "validation", "evidence_status": "sufficient", "evidence_quote": "It should check the request and return a client error explaining that the title is required.", "rating": 2}, "next_action": "CLOSE_STAGE", "exit_reason": "criteria_covered", "reason": "Required criteria covered and minimum turns met."}
+  ],
+  "worked_transcript_note": "The per-turn evaluation above is a concise explanation, not the exact EVALUATOR_PROMPT output: not_observed is state-level and omitted from criterion_updates. See evaluator_output_example for the exact output contract.",
+  "route_trace": [
+    {"stage_id":"java_fundamentals","turn":1,"current_action":"INITIAL","criterion":"oop_application","criterion_status":"partial","stage_turns":1,"probe_for_current":0,"step_downs":0,"redirects":0,"matched_rule":6,"next_action":"PROBE","next_node":"PLAN"},
+    {"stage_id":"java_fundamentals","turn":2,"current_action":"PROBE","criterion":"oop_application","criterion_status":"sufficient","stage_turns":2,"probe_for_current":1,"step_downs":0,"redirects":0,"matched_rule":7,"next_action":"NEXT_CRITERION","next_node":"PLAN"},
+    {"stage_id":"java_fundamentals","turn":3,"current_action":"NEXT_CRITERION","criterion":"exception_handling","criterion_status":"not_observed","stage_turns":3,"probe_for_current":0,"step_downs":0,"redirects":0,"matched_rule":5,"next_action":"STEP_DOWN","next_node":"PLAN"},
+    {"stage_id":"java_fundamentals","turn":4,"current_action":"STEP_DOWN","criterion":"exception_handling","criterion_status":"partial","stage_turns":4,"probe_for_current":0,"step_downs":1,"redirects":0,"matched_rule":2,"next_action":"CLOSE_STAGE","next_node":"CLOSE_STAGE","after_close":"PLAN_INITIAL_NEXT_STAGE"},
+    {"stage_id":"project_api","turn":1,"current_action":"INITIAL","criterion":"api_request_flow","criterion_status":"not_observed","stage_turns":1,"probe_for_current":0,"step_downs":0,"redirects":0,"matched_rule":4,"next_action":"REDIRECT","next_node":"PLAN"},
+    {"stage_id":"project_api","turn":2,"current_action":"REDIRECT","criterion":"api_request_flow","criterion_status":"sufficient","stage_turns":2,"probe_for_current":0,"step_downs":0,"redirects":1,"matched_rule":7,"next_action":"NEXT_CRITERION","next_node":"PLAN"},
+    {"stage_id":"project_api","turn":3,"current_action":"NEXT_CRITERION","criterion":"validation","criterion_status":"sufficient","stage_turns":3,"probe_for_current":0,"step_downs":0,"redirects":1,"matched_rule":3,"next_action":"CLOSE_STAGE","next_node":"CLOSE_STAGE","after_close":"FINALIZE"}
+  ],
+  "evaluator_output_example": {
+    "answer_status": "answered",
+    "relevance": "on_topic",
+    "assessment_confidence": "medium",
+    "criterion_updates": [{"criterion_id": "oop_application", "evidence_status": "partial", "evidence_quote": "I used a Task class for the tasks.", "answer_id": "s1_a1", "rating": null, "reason": "The answer identifies a class but does not explain its use or rationale."}]
+  },
+  "state_after_first_answer": {
+    "session_id": "synthetic_java_junior_001",
+    "stage_id": "java_fundamentals",
+    "target_level": "junior",
+    "stage_turns": 1,
+    "current_question": {"question_id": "jf_initial_oop", "criterion_id": "oop_application", "action": "INITIAL", "difficulty": 2},
+    "latest_answer_id": "s1_a1",
+    "evidence": {"oop_application": {"status": "partial", "rating": null, "references": ["s1_a1"]}, "exception_handling": {"status": "not_observed", "rating": null, "references": []}},
+    "counters": {"probes_by_criterion": {"oop_application": 0, "exception_handling": 0}, "step_downs": 0, "redirects": 0},
+    "routing": {"next_action": "PROBE", "target_criterion": "oop_application", "reason_code": "PARTIAL_EVIDENCE"},
+    "audit": {"prompt_version": "draft-v1", "rubric_version": "illustrative-java-junior-v1"}
+  },
+  "stage_results": [
+    {"stage_id": "java_fundamentals", "exit_reason": "max_turns_reached", "turns_used": 4, "criteria": {"oop_application": {"status": "sufficient", "rating": 2, "references": ["s1_a1", "s1_a2"]}, "exception_handling": {"status": "partial", "rating": null, "references": ["s1_a4"], "question_difficulty": 1}}},
+    {"stage_id": "project_api", "exit_reason": "criteria_covered", "turns_used": 3, "criteria": {"api_request_flow": {"status": "sufficient", "rating": 2, "references": ["s2_a2"]}, "validation": {"status": "sufficient", "rating": 2, "references": ["s2_a3"]}}}
+  ],
+  "final_note": "Closing a stage is not passing a hiring process. No automated hiring decision is made; the example requires human review."
+}
