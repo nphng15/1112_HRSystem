@@ -2,17 +2,18 @@
 
 ![Sơ đồ graph đề xuất nền trắng](interview-graph.svg)
 
-**Đây là sơ đồ đề xuất, không phải sơ đồ đã triển khai đầy đủ.** Code MVP dùng một vòng hỏi/đánh giá/router qua `InterviewEngine.answer`; chưa có stage theo JSON, validator câu hỏi hay LangGraph checkpoint. Xem [README](README.md) để phân biệt.
+Sơ đồ thể hiện thiết kế mục tiêu. Code đã hỗ trợ stage, đánh giá điều kiện thoát, vòng hỏi/đánh giá/router và validator cơ bản; chưa có LangGraph checkpoint, timeout, idempotency theo question ID hoặc kiểm chứng ngữ nghĩa đầy đủ. Xem [README](README.md).
 
 Luồng MVP: `must-have → criteria/rubric → hỏi → inspect → evaluate → router → hỏi tiếp/kết thúc`. Nếu không có LLM hoặc output không hợp lệ, criterion giữ `uncertain`, không tự gán rubric rating.
 
 | Ưu tiên MVP | Điều kiện sau câu trả lời | Action |
 |---|---|---|
 | 1 | Đã đạt `max_questions` | `END` |
-| 2 | Ứng viên nói không biết và chưa step-down | `STEP_DOWN` một lần cho criterion |
-| 3 | Lạc đề và chưa redirect | `REDIRECT` một lần |
-| 4 | Bằng chứng `partial` và chưa probe | `PROBE` một lần |
-| 5 | Các trường hợp còn lại | `NEXT_CRITERION`; hết criterion thì `END` |
+| 2 | Đạt `max_turns` của stage | Đóng stage và chuyển stage kế |
+| 3 | Đạt `min_turns`, đủ criterion và `exit_criteria` | Đóng stage và chuyển stage kế |
+| 4 | Không biết, lạc đề, hoặc bằng chứng thiếu/mâu thuẫn | `STEP_DOWN`, `REDIRECT`, `PROBE` theo hạn mức |
+| 5 | Còn criterion khác | `NEXT_CRITERION` |
+| 6 | Chưa đủ `min_turns` và chưa verify | `VERIFY` một lần; nếu hết lựa chọn thì đóng stage |
 
 Nhánh step-down không tự tạo điểm mức mục tiêu. LLM trả rating phải kèm đoạn trích có trong câu trả lời; điều này không bảo đảm rating đúng. Xem [ví dụ Java](example-java-junior-scenario.md).
 

@@ -40,14 +40,20 @@ class InterviewState(TypedDict, total=False):
     step_down_used: bool
     redirect_used: bool
     probe_used: bool
+    stages: List[Dict[str, Any]]
+    stage_index: int
+    verify_used: bool
 
 
 def new_state(session_id: str, jd_text: str, cv_text: str,
               jd_skills: Optional[List[str]] = None, max_questions: int = 6,
               seniority: str = "mid",
               company_context: str = "", must_have: Optional[List[str]] = None,
-              nice_to_have: Optional[List[str]] = None) -> InterviewState:
-    from backend.app.agents.interview_policy import create_criteria
+              nice_to_have: Optional[List[str]] = None,
+              stages: Optional[List[Dict[str, Any]]] = None) -> InterviewState:
+    from backend.app.agents.interview_policy import create_stages
+    stage_list = create_stages(stages, must_have or [], jd_skills or [], max_questions, seniority)
+    stage_list[0]["status"] = "in_progress"
     return InterviewState(
         session_id=session_id,
         jd_text=jd_text,
@@ -65,7 +71,10 @@ def new_state(session_id: str, jd_text: str, cv_text: str,
         company_context=company_context,
         must_have=must_have or [],
         nice_to_have=nice_to_have or [],
-        criteria=create_criteria(must_have or [], jd_skills or []),
+        criteria=stage_list[0]["criteria"],
+        stages=stage_list,
+        stage_index=0,
+        verify_used=False,
         criterion_index=0,
         next_action="INITIAL",
         step_down_used=False,

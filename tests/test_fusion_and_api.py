@@ -190,6 +190,29 @@ def test_interview_unknown_and_state_restore(client, monkeypatch):
     assert second.json()["criteria"][0]["rating"] is None
 
 
+def test_interview_configured_stages(client, monkeypatch):
+    from backend.app import main
+    monkeypatch.setattr(main._llm, "available", lambda: False)
+    job = client.post("/api/v1/jobs", json={"title": "Backend", "description": "Services",
+                                             "must_have_skills": "Java,SQL"})
+    assert job.status_code == 201
+    job_id = job.json()["job_id"]
+    resume = _mk_resume(client, job_id)
+    stages = [{"id": "project", "min_turns": 1, "max_turns": 2, "criterion_skills": ["Java"]},
+              {"id": "design", "min_turns": 1, "max_turns": 2, "criterion_skills": ["SQL"]}]
+    response = client.post("/api/v1/interview/start", json={"candidate_id": resume["candidate_id"],
+                           "job_id": job_id, "max_questions": 5, "stages": stages})
+    assert response.status_code == 201, response.text
+    session_id = response.json()["session_id"]
+    first = client.post(f"/api/v1/interview/{session_id}/answer", json={"text": "I don't know"})
+    assert first.json()["next_action"] == "STEP_DOWN"
+    main._ENGINES.pop(session_id)
+    second = client.post(f"/api/v1/interview/{session_id}/answer", json={"text": "I don't know"})
+    assert second.status_code == 200, second.text
+    assert second.json()["stages"][0]["exit_reason"] == "max_turns"
+    assert "SQL" in second.json()["next_question"]
+
+
 def test_interview_full_flow_and_fusion(client):
     jid = _mk_job(client)
     res = _mk_resume(client, jid)

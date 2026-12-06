@@ -2,7 +2,7 @@ from typing import Dict, Optional, List
 
 import json
 
-from backend.app.agents.prompts import EVALUATOR_PROMPT, CRITERION_EVALUATOR_PROMPT
+from backend.app.agents.prompts import EVALUATOR_PROMPT, CRITERION_EVALUATOR_PROMPT, EVIDENCE_SYNTHESIS_PROMPT, STAGE_EXIT_PROMPT
 from backend.app.agents.llm import LLM
 
 
@@ -63,7 +63,7 @@ class EvaluatorAgent:
                               "rubric": criterion["rubric"]}, ensure_ascii=False)
         data = self.llm.parse_json(self.llm.chat(CRITERION_EVALUATOR_PROMPT, payload,
                                                   temperature=0.0, max_tokens=200))
-        if not isinstance(data, dict) or data.get("status") not in {"sufficient", "partial", "off_topic", "uncertain"}:
+        if not isinstance(data, dict) or data.get("status") not in ("sufficient", "partial", "off_topic", "uncertain"):
             return unavailable
         evidence, rating = data.get("evidence"), data.get("rating")
         if not isinstance(evidence, str) or not evidence.strip() or evidence not in answer:
@@ -75,6 +75,64 @@ class EvaluatorAgent:
             return unavailable
         return {"status": data["status"], "rating": rating, "evidence": evidence,
                 "reason": str(data.get("reason", ""))[:300]}
+
+    def synthesize_criterion(self, criterion: Dict, transcript: List[Dict]) -> Optional[Dict]:
+        """Aggregate cited answers; model errors leave previous evidence unassessed."""
+        if not (self.use_llm and self.llm.available()):
+            return None
+        evidence = criterion.get("evidence", [])
+        if len(evidence) < 2 or any(item.get("action") == "STEP_DOWN" for item in evidence):
+            return None
+        answers = {t["turn_index"]: t.get("content", "") for t in transcript if t.get("speaker") == "candidate"}
+        payload = json.dumps({"skill": criterion["skill"], "rubric": criterion["rubric"],
+                              "evidence": evidence}, ensure_ascii=False)
+        data = self.llm.parse_json(self.llm.chat(EVIDENCE_SYNTHESIS_PROMPT, payload, temperature=0.0, max_tokens=250))
+        if not isinstance(data, dict) or data.get("status") not in ("sufficient", "partial", "contradictory"):
+            return None
+        rating, citations = data.get("rating"), data.get("citations")
+        if data["status"] == "sufficient":
+            if type(rating) is not int or rating not in (1, 2, 3):
+                return None
+        elif rating is not None:
+            return None
+        allowed = {(e["turn_index"], e["quote"]) for e in evidence}
+        if not isinstance(citations, list) or len(citations) < 2:
+            return None
+        for c in citations:
+            if (not isinstance(c, dict) or type(c.get("turn_index")) is not int
+                    or not isinstance(c.get("quote"), str)
+                    or (c["turn_index"], c["quote"]) not in allowed):
+                return None
+            if c["quote"] not in answers.get(c["turn_index"], ""):
+                return None
+        if len({c["turn_index"] for c in citations}) < 2:
+            return None
+        return {"status": data["status"], "rating": rating, "evidence": "", "citations": citations,
+                "reason": str(data.get("reason", ""))[:300]}
+
+    def assess_stage_exit(self, stage: Dict, transcript: List[Dict]) -> Dict:
+        """Treat missing or invalid model output as insufficient evidence."""
+        if not stage.get("exit_criteria"):
+            return {"met": True, "citations": []}
+        if not (self.use_llm and self.llm.available()):
+            return {"met": False, "citations": []}
+        answers = {t["turn_index"]: t.get("content", "") for t in transcript
+                   if t.get("speaker") == "candidate" and t.get("stage_id") == stage["id"]
+                   and not t.get("injection_flag")}
+        payload = json.dumps({"exit_criteria": stage["exit_criteria"], "answers": answers}, ensure_ascii=False)
+        data = self.llm.parse_json(self.llm.chat(STAGE_EXIT_PROMPT, payload, temperature=0.0, max_tokens=250))
+        if not isinstance(data, dict) or data.get("met") is not True:
+            return {"met": False, "citations": []}
+        citations = data.get("citations")
+        if not isinstance(citations, list) or not citations:
+            return {"met": False, "citations": []}
+        for c in citations:
+            if not isinstance(c, dict) or type(c.get("turn_index")) is not int:
+                return {"met": False, "citations": []}
+            quote = c.get("quote")
+            if not isinstance(quote, str) or not quote.strip() or quote not in answers.get(c["turn_index"], ""):
+                return {"met": False, "citations": []}
+        return {"met": True, "citations": citations}
 
     def score(self, question: str, answer: str, jd_skills: Optional[List[str]] = None) -> Dict:
 

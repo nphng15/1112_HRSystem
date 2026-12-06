@@ -3,7 +3,8 @@ import unittest
 
 from backend.app.agents.graph import InterviewEngine
 from backend.app.agents.evaluator import EvaluatorAgent
-from backend.app.agents.interview_policy import create_criteria, doesnt_know
+from backend.app.agents.interview_policy import create_criteria, create_stages, doesnt_know
+from backend.app.agents.interviewer import InterviewerAgent
 from backend.app.agents.state import new_state
 
 
@@ -117,6 +118,8 @@ class AdaptiveInterviewTests(unittest.TestCase):
         output["evidence"] = "used Java"
         output["rating"] = 4
         self.assertEqual(evaluator.assess_criterion("How?", "I used Java.", criterion)["status"], "uncertain")
+        output["status"] = []
+        self.assertEqual(evaluator.assess_criterion("How?", "I used Java.", criterion)["status"], "uncertain")
 
     def test_probe_and_redirect_are_bounded(self):
         engine, state = self.make_session()
@@ -131,6 +134,106 @@ class AdaptiveInterviewTests(unittest.TestCase):
         }
         self.assertEqual(engine.answer(state, "Java")["next_action"], "REDIRECT")
         self.assertEqual(engine.answer(state, "Java")["next_action"], "NEXT_CRITERION")
+
+    def test_stage_bounds_and_transition_survive_restore(self):
+        config = [
+            {"id": "deep_dive", "min_turns": 1, "max_turns": 2, "criterion_skills": ["Java"]},
+            {"id": "design", "min_turns": 1, "max_turns": 2, "criterion_skills": ["SQL"]},
+        ]
+        engine = InterviewEngine(llm=OfflineLLM(), use_llm=False)
+        state = new_state("s", "backend", "", must_have=["Java", "SQL"], max_questions=5, stages=config)
+        engine.start(state)
+        engine.answer(state, "I don't know")
+        state = json.loads(json.dumps(state))
+        result = engine.answer(state, "I don't know")
+        self.assertFalse(result["done"])
+        self.assertEqual(result["stages"][0]["exit_reason"], "max_turns")
+        self.assertEqual(result["stages"][0]["turns_used"], 2)
+        self.assertEqual(result["stages"][1]["turns_used"], 1)
+        self.assertIn("SQL", result["next_question"])
+        self.assertEqual(result["criteria"][0]["skill"], "SQL")
+
+    def test_stage_waits_for_min_turns_and_then_closes_on_coverage(self):
+        engine = InterviewEngine(llm=OfflineLLM(), use_llm=False)
+        state = new_state("s", "backend", "", must_have=["Java"], max_questions=5,
+                          stages=[{"id": "project", "min_turns": 2, "max_turns": 3},
+                                  {"id": "design", "min_turns": 1, "max_turns": 2}])
+        engine.evaluator.assess_criterion = lambda *args: {
+            "status": "sufficient", "rating": 2, "evidence": "Java", "reason": "valid"
+        }
+        engine.start(state)
+        first = engine.answer(state, "I used Java.")
+        self.assertEqual(first["next_action"], "VERIFY")
+        self.assertEqual(first["stages"][0]["turns_used"], 2)
+        second = engine.answer(state, "Java is useful.")
+        self.assertEqual(second["stages"][0]["exit_reason"], "criteria_covered")
+        self.assertEqual(second["stages"][1]["turns_used"], 1)
+        self.assertEqual(second["next_action"], "INITIAL")
+
+    def test_stage_config_validation(self):
+        for stages in ([], [{"id": "x", "min_turns": 3, "max_turns": 2}],
+                       [{"id": "x", "criterion_skills": ["unknown"]}],
+                       [{"id": "x", "allow_hints": "false"}]):
+            with self.subTest(stages=stages), self.assertRaises(ValueError):
+                create_stages(stages, ["Java"], [], 6)
+
+    def test_stage_exit_requires_validated_citations(self):
+        stage = {"id": "design", "exit_criteria": "Explain scaling"}
+        transcript = [{"turn_index": 1, "stage_id": "design", "speaker": "candidate", "content": "Scale horizontally."}]
+        output = {"met": True, "citations": [{"turn_index": 1, "quote": "Scale horizontally"}]}
+        evaluator = EvaluatorAgent(llm=FakeLLM(output))
+        self.assertTrue(evaluator.assess_stage_exit(stage, transcript)["met"])
+        output["citations"][0]["quote"] = "invented"
+        self.assertFalse(evaluator.assess_stage_exit(stage, transcript)["met"])
+
+    def test_text_exit_criterion_must_be_met_before_closing_early(self):
+        engine = InterviewEngine(llm=OfflineLLM(), use_llm=False)
+        state = new_state("s", "backend", "", must_have=["Java"], max_questions=4,
+                          stages=[{"id": "project", "min_turns": 1, "max_turns": 3,
+                                   "exit_criteria": "Explain a trade-off"}])
+        engine.evaluator.assess_criterion = lambda *args: {
+            "status": "sufficient", "rating": 2, "evidence": "Java", "reason": "valid"
+        }
+        engine.start(state)
+        result = engine.answer(state, "I used Java.")
+        self.assertFalse(result["done"])
+        self.assertEqual(result["next_action"], "PROBE")
+        self.assertFalse(result["stages"][0]["exit_evaluation"]["met"])
+
+    def test_question_generation_receives_context(self):
+        class QuestionLLM:
+            def available(self):
+                return True
+            def chat(self, system, user, **kwargs):
+                self.payload = json.loads(user)
+                return "How did you use Java in your API project?"
+        llm = QuestionLLM()
+        state = new_state("s", "Java API developer", "Built an API", must_have=["Java"], seniority="junior")
+        question = InterviewerAgent(llm=llm).generate(state)
+        self.assertIn("Java", question)
+        self.assertEqual(llm.payload["level"], "junior")
+        self.assertEqual(llm.payload["candidate_context"], "Built an API")
+        self.assertIn("Java API developer", llm.payload["job"])
+
+    def test_synthesis_requires_multiple_real_quotes(self):
+        criterion = create_criteria(["Java"], [])[0]
+        criterion["evidence"] = [{"turn_index": 1, "quote": "Java API", "action": "INITIAL"},
+                                 {"turn_index": 3, "quote": "REST service", "action": "PROBE"}]
+        transcript = [{"turn_index": 1, "speaker": "candidate", "content": "Built a Java API"},
+                      {"turn_index": 3, "speaker": "candidate", "content": "Made a REST service"}]
+        output = {"status": "sufficient", "rating": 2, "citations": [
+            {"turn_index": 1, "quote": "Java API"}, {"turn_index": 3, "quote": "REST service"}]}
+        evaluator = EvaluatorAgent(llm=FakeLLM(output))
+        self.assertEqual(evaluator.synthesize_criterion(criterion, transcript)["rating"], 2)
+        output["citations"][1]["quote"] = "invented"
+        self.assertIsNone(evaluator.synthesize_criterion(criterion, transcript))
+        output["citations"][1]["turn_index"] = []
+        self.assertIsNone(evaluator.synthesize_criterion(criterion, transcript))
+
+    def test_question_validator_and_safe_fallback(self):
+        self.assertTrue(InterviewerAgent._valid_question("How did you use Java?", "Java", False))
+        for question in ("Use Java? Also SQL?", "The answer is Java?", "How did you use SQL?"):
+            self.assertFalse(InterviewerAgent._valid_question(question, "Java", False))
 
 
 if __name__ == "__main__":

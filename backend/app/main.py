@@ -77,6 +77,7 @@ class InterviewStartIn(BaseModel):
     mode: str = "text"               # 'text' | 'voice'
     max_questions: int = Field(default=6, ge=1, le=20)
     seniority: str = "mid"           # C2: entry | mid | senior | lead
+    stages: Optional[List[Dict[str, Any]]] = None
 
 
 class AnswerIn(BaseModel):
@@ -474,23 +475,26 @@ def start_interview(body: InterviewStartIn):
         jd_skills = [s.strip() for s in (job["required_skills"] or "").split(",")
                      if s.strip()]
 
-        session_id = dbx.create_session(conn, body.candidate_id, body.job_id,
-                                        mode=body.mode)
-        dbx.update_session_status(conn, session_id, "active", set_started=True)
-
-        engine = InterviewEngine(llm=_llm)
         # B — must_have/nice_to_have tách từ job fields
         must = [s.strip() for s in (job.get("must_have_skills") or "").split(",")
                 if s.strip()]
         nice = [s.strip() for s in (job.get("nice_to_have") or "").split(",")
                 if s.strip()]
+        from backend.app.agents.interview_policy import create_stages
+        try:
+            create_stages(body.stages, must, jd_skills, body.max_questions, body.seniority)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        session_id = dbx.create_session(conn, body.candidate_id, body.job_id, mode=body.mode)
+        dbx.update_session_status(conn, session_id, "active", set_started=True)
+        engine = InterviewEngine(llm=_llm)
         st = new_state(session_id,
                        jd_text=f"{job['title']}\n{job['description']}",
                        cv_text=cv_text, jd_skills=jd_skills,
                        max_questions=body.max_questions,
                        seniority=body.seniority,   # C2
                        company_context=job.get("company_context") or "",
-                       must_have=must, nice_to_have=nice)
+                       must_have=must, nice_to_have=nice, stages=body.stages)
         q1 = engine.start(st)
         _ENGINES[session_id] = {
             "engine": engine, "state": st, "candidate_id": body.candidate_id,

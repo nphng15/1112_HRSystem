@@ -11,4 +11,4 @@
 
 Nếu LLM offline hoặc trả output không hợp lệ ở lượt 3 thì trạng thái là `uncertain`; router chuyển criterion hoặc kết thúc nếu đã hết criterion, không mặc định chạy `PROBE`. Câu trả lời step-down không đủ để tự gán rating mức mục tiêu.
 
-MVP không có stage riêng. [examples.json](examples.json) là kịch bản **thiết kế dự kiến** gồm stage và trace, không phải transcript của MVP; các rubric và câu hỏi trong đó chưa được kiểm chứng.
+Code hỗ trợ stage qua `stages` trong API; [examples.json](examples.json) là kịch bản thiết kế với stage và trace, không phải transcript được thực thi tự động. Schema trong file ví dụ không phải body API; xem cấu hình gọi API ở [README](README.md). Các rubric và câu hỏi chưa được kiểm chứng.

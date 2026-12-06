@@ -5,7 +5,7 @@ from backend.app.agents.llm import LLM
 from backend.app.agents.inspector import InspectorAgent
 from backend.app.agents.interviewer import InterviewerAgent
 from backend.app.agents.evaluator import EvaluatorAgent
-from backend.app.agents.interview_policy import create_criteria, doesnt_know, route
+from backend.app.agents.interview_policy import create_stages, doesnt_know, route
 
 
 class InterviewEngine:
@@ -13,19 +13,31 @@ class InterviewEngine:
     def __init__(self, llm: Optional[LLM] = None, use_llm: bool = True):
         self.llm = llm or LLM()
         self.use_llm = use_llm
-        self.interviewer = InterviewerAgent(llm=self.llm)
+        self.interviewer = InterviewerAgent(llm=self.llm, use_llm=use_llm)
         self.inspector = InspectorAgent(llm=self.llm, use_llm=use_llm)
         self.evaluator = EvaluatorAgent(llm=self.llm, use_llm=use_llm)
+
+    def _current_stage(self, state):
+        if not state.get("stages"):
+            state["stages"] = create_stages(None, state.get("must_have") or [],
+                                            state.get("jd_skills") or [], state.get("max_questions", 6),
+                                            state.get("seniority", "mid"))
+            state["stages"][0]["status"] = "in_progress"
+            state["stages"][0]["turns_used"] = state.get("question_count", 0)
+            if state.get("criteria"):
+                state["stages"][0]["criteria"] = state["criteria"]
+            state["stage_index"] = 0
+        stage = state["stages"][state.get("stage_index", 0)]
+        # JSON restoration removes object identity between the two copies.
+        state["criteria"] = stage["criteria"]
+        return stage
 
     # ------------------------------------------------------------- node: ask
     def node_ask(self, state: InterviewState) -> InterviewState:
         """Interviewer sinh câu hỏi -> append agent turn."""
         if state.get("done"):
             return state
-        if not state.get("criteria"):
-            state["criteria"] = create_criteria(state.get("must_have") or [], state.get("jd_skills") or [])
-            state["criterion_index"] = 0
-            state["next_action"] = "INITIAL"
+        stage = self._current_stage(state)
         q = self.interviewer.generate(state)
         turn: Turn = {
             "turn_index": len(state.get("transcript", [])),
@@ -34,10 +46,12 @@ class InterviewEngine:
             "injection_flag": False,
             "criterion_index": state.get("criterion_index", 0),
             "action": state.get("next_action", "INITIAL"),
+            "stage_id": stage["id"],
         }
         state.setdefault("transcript", []).append(turn)
         state["next_question"] = q
         state["question_count"] = state.get("question_count", 0) + 1
+        stage["turns_used"] += 1
         return state
 
     # ----------------------------------------------------- node: inspect+score
@@ -57,10 +71,11 @@ class InterviewEngine:
             "content": answer,
             "injection_flag": verdict["flag"],
             "injection_reason": verdict["reason"],
+            "stage_id": state["stages"][state.get("stage_index", 0)]["id"] if state.get("stages") else "skills",
         }
 
-        criteria = state.get("criteria") or create_criteria(state.get("must_have") or [], state.get("jd_skills") or [])
-        state["criteria"] = criteria
+        stage = self._current_stage(state)
+        criteria = state["criteria"]
         index = state.get("criterion_index", 0)
         criterion = criteria[index]
         if verdict["flag"]:
@@ -84,16 +99,30 @@ class InterviewEngine:
         if assessment.get("evidence"):
             criterion["evidence"].append({"turn_index": turn["turn_index"], "quote": assessment["evidence"],
                                           "action": last_q.get("action", "INITIAL")})
-        if assessment["status"] in ("partial", "sufficient"):
+        synthesized = False
+        if assessment["status"] == "partial" and len(criterion["evidence"]) > 1:
+            combined = self.evaluator.synthesize_criterion(criterion, transcript + [turn])
+            if combined:
+                assessment = combined
+                turn["assessment"] = assessment
+                synthesized = True
+        if assessment["status"] == "contradictory":
+            criterion["status"] = "contradictory"
+            criterion["rating"] = None
+        elif assessment["status"] in ("partial", "sufficient"):
             if (criterion["status"] == "sufficient" and assessment["status"] == "sufficient"
                     and criterion["rating"] != assessment["rating"]):
                 criterion["status"] = "contradictory"
                 criterion["rating"] = None
+            elif criterion["status"] == "contradictory" and synthesized and assessment["status"] == "sufficient":
+                criterion["status"] = "sufficient"
+                criterion["rating"] = assessment["rating"]
             elif criterion["status"] not in ("sufficient", "contradictory"):
                 criterion["status"] = assessment["status"]
                 criterion["rating"] = assessment["rating"]
 
         transcript.append(turn)
+        stage["exit_evaluation"] = self.evaluator.assess_stage_exit(stage, transcript)
 
         scored = [t["scores"].get("s_interview", 0.0) for t in transcript
                   if t.get("speaker") == "candidate" and not t.get("injection_flag") and t.get("scores")]
@@ -101,7 +130,24 @@ class InterviewEngine:
 
         action = route(state, assessment)
         if action == "END":
+            stage["status"] = "closed"
+            stage["exit_reason"] = "max_questions"
             state["done"] = True
+        elif action.startswith("CLOSE_STAGE_"):
+            stage["status"] = "closed"
+            stage["exit_reason"] = {"CLOSE_STAGE_MAX": "max_turns", "CLOSE_STAGE_COVERED": "criteria_covered",
+                                    "CLOSE_STAGE_EXHAUSTED": "policy_exhausted"}[action]
+            if state.get("stage_index", 0) + 1 >= len(state["stages"]):
+                state["done"] = True
+                action = "END"
+            else:
+                state["stage_index"] += 1
+                next_stage = state["stages"][state["stage_index"]]
+                next_stage["status"] = "in_progress"
+                state["criteria"] = next_stage["criteria"]
+                state["criterion_index"] = 0
+                state["step_down_used"] = state["redirect_used"] = state["probe_used"] = state["verify_used"] = False
+                action = "INITIAL"
         elif action == "NEXT_CRITERION":
             if index + 1 >= len(criteria):
                 state["done"] = True
@@ -117,6 +163,8 @@ class InterviewEngine:
             state["redirect_used"] = True
         elif action == "PROBE":
             state["probe_used"] = True
+        elif action == "VERIFY":
+            state["verify_used"] = True
         state["next_action"] = action
         return state
 
@@ -152,6 +200,7 @@ class InterviewEngine:
             "assessment": last.get("assessment"),
             "criteria": state.get("criteria", []),
             "next_action": state.get("next_action"),
+            "stages": state.get("stages", []),
         }
 
     def build_stategraph(self):
