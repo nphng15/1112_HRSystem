@@ -2,6 +2,12 @@
 
 Luồng: `must-have → criteria/rubric → stage → hỏi → đánh giá → router → hỏi tiếp / chuyển stage / kết thúc`.
 
+## Pipeline đã đổi thế nào?
+
+Trước: `hỏi → inspector → chấm bốn điểm → lấy trung bình s_interview → hỏi tiếp đến max_questions`.
+
+Sau: tạo criteria/rubric và stage trước khi hỏi; mỗi answer được đánh giá theo criterion, gắn evidence, tổng hợp nhiều lượt và xét exit criteria. Router chọn nhánh thay cho việc luôn hỏi câu kế tiếp. Điểm cuối do HR nhập, fusion chờ review. [graph.py](../../../backend/app/agents/graph.py) điều phối, [interview_policy.py](../../../backend/app/agents/interview_policy.py) quyết định nhánh, [main.py](../../../backend/app/main.py) nối API và lưu state. Đây là thay đổi ở luồng chạy thật, không chỉ thay prompt.
+
 - Python `InterviewEngine` chạy độc lập, FastAPI gọi theo từng lượt. State, deadline và receipt xử lý question ID lưu trong SQLite.
 - Profile `java_junior`: `java_fundamentals`, `project_api`; `senior_backend`: `project_deep_dive`, `system_design`. Stage cho phép cấu hình goal, min/max turns, exit criteria, probe mặc định 2/criterion.
 - Rubric mẫu 1–5 theo skill/level ở [profiles.py](../../../backend/app/agents/profiles.py); cần chuyên gia duyệt.

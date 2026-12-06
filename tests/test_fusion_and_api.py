@@ -11,6 +11,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import pytest
 import sqlite3
+import time
 
 from backend.app.rag.fusion import fuse_scores, build_explainability, normalize_weights
 
@@ -153,6 +154,17 @@ def test_screening_topk(client):
     r = client.post(f"/api/v1/screening/top-k/{jid}", json={"top_k": 2})
     assert r.status_code == 200, r.text
     body = r.json()
+    assert body["status"] == "queued"
+    run_id = body["run_id"]
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        poll = client.get(f"/api/v1/screening/run/{run_id}")
+        assert poll.status_code == 200, poll.text
+        body = poll.json()
+        if body["status"] in ("done", "error"):
+            break
+        time.sleep(0.05)
+    assert body["status"] == "done", body
     assert body["count"] == 2
     top1 = body["results"][0]
     assert top1["rank"] == 1
