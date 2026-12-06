@@ -38,11 +38,13 @@ class InterviewState(TypedDict, total=False):
     criterion_index: int
     next_action: str
     step_down_used: bool
+    step_down_reason: str
     redirect_used: bool
     probe_used: bool
     stages: List[Dict[str, Any]]
     stage_index: int
     verify_used: bool
+    verify_count: int
 
 
 def new_state(session_id: str, jd_text: str, cv_text: str,
@@ -75,9 +77,11 @@ def new_state(session_id: str, jd_text: str, cv_text: str,
         stages=stage_list,
         stage_index=0,
         verify_used=False,
+        verify_count=0,
         criterion_index=0,
         next_action="INITIAL",
         step_down_used=False,
+        step_down_reason="",
         redirect_used=False,
         probe_used=False,
     )

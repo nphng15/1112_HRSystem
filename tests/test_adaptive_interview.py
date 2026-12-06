@@ -170,6 +170,37 @@ class AdaptiveInterviewTests(unittest.TestCase):
         self.assertEqual(second["stages"][1]["turns_used"], 1)
         self.assertEqual(second["next_action"], "INITIAL")
 
+    def test_low_rubric_rating_steps_down_and_preserves_evidence(self):
+        engine, state = self.make_session()
+        engine.evaluator.assess_criterion = lambda *args: {
+            "status": "sufficient", "rating": 1, "evidence": "Java", "reason": "incorrect"
+        }
+        first = engine.answer(state, "Java uses an invalid approach.")
+        self.assertEqual(first["next_action"], "STEP_DOWN")
+        self.assertFalse(first["flagged"])
+        second = engine.answer(state, "Java is a language.")
+        self.assertEqual(second["next_action"], "NEXT_CRITERION")
+        self.assertEqual(second["criteria"][0]["rating"], 1)
+        self.assertEqual(len(second["criteria"][0]["evidence"]), 2)
+
+    def test_three_min_turns_get_distinct_verification_questions(self):
+        engine = InterviewEngine(llm=OfflineLLM(), use_llm=False)
+        state = new_state("s", "backend", "", must_have=["Java"], max_questions=6,
+                          stages=[{"id": "project", "min_turns": 3, "max_turns": 5}])
+        engine.evaluator.assess_criterion = lambda *args: {
+            "status": "sufficient", "rating": 2, "evidence": "Java", "reason": "valid"
+        }
+        engine.start(state)
+        first = engine.answer(state, "Java is useful.")
+        self.assertEqual(first["next_action"], "VERIFY")
+        second = engine.answer(state, "Java is useful.")
+        self.assertFalse(second["done"])
+        self.assertEqual(second["next_action"], "VERIFY")
+        self.assertNotEqual(state["transcript"][2]["content"], state["transcript"][4]["content"])
+        third = engine.answer(state, "Java is useful.")
+        self.assertTrue(third["done"])
+        self.assertEqual(third["stages"][0]["exit_reason"], "criteria_covered")
+
     def test_stage_config_validation(self):
         for stages in ([], [{"id": "x", "min_turns": 3, "max_turns": 2}],
                        [{"id": "x", "criterion_skills": ["unknown"]}],

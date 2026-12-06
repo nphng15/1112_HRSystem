@@ -10,10 +10,11 @@ Luồng MVP: `must-have → criteria/rubric → hỏi → inspect → evaluate �
 |---|---|---|
 | 1 | Đã đạt `max_questions` | `END` |
 | 2 | Đạt `max_turns` của stage | Đóng stage và chuyển stage kế |
-| 3 | Đạt `min_turns`, đủ criterion và `exit_criteria` | Đóng stage và chuyển stage kế |
-| 4 | Không biết, lạc đề, hoặc bằng chứng thiếu/mâu thuẫn | `STEP_DOWN`, `REDIRECT`, `PROBE` theo hạn mức |
-| 5 | Còn criterion khác | `NEXT_CRITERION` |
-| 6 | Chưa đủ `min_turns` và chưa verify | `VERIFY` một lần; nếu hết lựa chọn thì đóng stage |
+| 3 | Rating 1/3 và chưa step-down | `STEP_DOWN` một lần; giữ bằng chứng |
+| 4 | Đạt `min_turns`, đủ criterion và `exit_criteria` | Đóng stage và chuyển stage kế |
+| 5 | Không biết, lạc đề, hoặc bằng chứng thiếu/mâu thuẫn | `STEP_DOWN`, `REDIRECT`, `PROBE` theo hạn mức |
+| 6 | Còn criterion khác | `NEXT_CRITERION` |
+| 7 | Chưa đủ `min_turns` | `VERIFY` tối đa ba lần; nếu hết lựa chọn thì đóng stage |
 
 Nhánh step-down không tự tạo điểm mức mục tiêu. LLM trả rating phải kèm đoạn trích có trong câu trả lời; điều này không bảo đảm rating đúng. Xem [ví dụ Java](example-java-junior-scenario.md).
 

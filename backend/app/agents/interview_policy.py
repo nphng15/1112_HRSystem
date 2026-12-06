@@ -87,6 +87,9 @@ def route(state, assessment):
     stage = state["stages"][state["stage_index"]]
     if stage["turns_used"] >= stage["max_turns"]:
         return "CLOSE_STAGE_MAX"
+    if (assessment.get("status") == "sufficient" and assessment.get("rating") == 1
+            and not state.get("step_down_used")):
+        return "STEP_DOWN"
     if (stage["turns_used"] >= stage["min_turns"] and stage.get("exit_evaluation", {}).get("met", False)
             and all(c["status"] == "sufficient" for c in state["criteria"])):
         return "CLOSE_STAGE_COVERED"
@@ -94,13 +97,16 @@ def route(state, assessment):
         return "STEP_DOWN"
     if assessment.get("status") == "off_topic" and not state.get("redirect_used"):
         return "REDIRECT"
-    if assessment.get("status") in ("partial", "contradictory") and not state.get("probe_used"):
+    after_low_step_down = (state.get("next_action") == "STEP_DOWN"
+                           and state.get("step_down_reason") == "low_rating")
+    if (assessment.get("status") in ("partial", "contradictory")
+            and not state.get("probe_used") and not after_low_step_down):
         return "PROBE"
     if (stage.get("exit_criteria") and not stage.get("exit_evaluation", {}).get("met", False)
             and assessment.get("status") == "sufficient" and not state.get("probe_used")):
         return "PROBE"
     if state["criterion_index"] + 1 < len(state["criteria"]):
         return "NEXT_CRITERION"
-    if stage["turns_used"] < stage["min_turns"] and not state.get("verify_used"):
+    if stage["turns_used"] < stage["min_turns"] and state.get("verify_count", int(state.get("verify_used", False))) < 3:
         return "VERIFY"
     return "CLOSE_STAGE_EXHAUSTED"

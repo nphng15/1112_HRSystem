@@ -6,7 +6,7 @@
 
 - Tạo một criterion cho mỗi must-have; nếu trống thì dùng `jd_skills`. Mỗi criterion có rubric mẫu 1–3, trạng thái và evidence.
 - `InterviewEngine` hỗ trợ nhiều stage, `min_turns`/`max_turns`, kiểm tra `exit_criteria` và chọn `STEP_DOWN`, `PROBE`, `REDIRECT`, `NEXT_CRITERION`, `VERIFY` hoặc đóng stage. `max_questions` giới hạn toàn phiên.
-- Khi ứng viên nói rõ “I don't know” hoặc “Em không biết”, hỏi dễ hơn một lần, không gắn cờ né tránh. Bộ nhận diện chỉ bao phủ một số cách diễn đạt.
+- Khi ứng viên nói rõ “I don't know”, “Em không biết” hoặc được evaluator chấm mức 1/3, hỏi dễ hơn một lần nếu còn lượt; giữ evidence để người review. Bộ nhận diện câu không biết chỉ bao phủ một số cách diễn đạt.
 - LLM đánh giá theo rubric, tổng hợp nhiều lượt và kiểm tra điều kiện thoát; trích dẫn sai không được chấp nhận. Không có LLM thì điều kiện thoát dạng văn bản không tự được coi là đạt.
 
 ## Cấu hình stage
@@ -20,7 +20,7 @@ Truyền thêm `stages` khi gọi `POST /api/v1/interview/start`. Nếu không t
 ]}
 ```
 
-`criterion_skills` tùy chọn, phải khớp skill trong must-have (hoặc `required_skills` nếu không có must-have). `exit_criteria` dạng văn bản do LLM đánh giá, không phải luật chính xác; khi hết `max_turns` hoặc `max_questions`, stage vẫn đóng và ghi lý do dù chưa đạt điều kiện. Giới hạn toàn phiên có thể kết thúc trước khi qua hết các stage.
+`criterion_skills` tùy chọn, phải khớp skill trong must-have (hoặc `required_skills` nếu không có must-have). `exit_criteria` dạng văn bản do LLM đánh giá, không phải luật chính xác; khi hết `max_turns` hoặc `max_questions`, stage vẫn đóng và ghi lý do dù chưa đạt điều kiện. Giới hạn toàn phiên có thể kết thúc trước khi qua hết các stage. Có tối đa ba câu `VERIFY` dự phòng mỗi stage; nếu hết câu hợp lệ, stage có thể đóng `policy_exhausted` trước `min_turns`.
 
 ## Kiến giải: vì sao chọn cách này?
 

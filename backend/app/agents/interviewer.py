@@ -68,7 +68,11 @@ class InterviewerAgent:
                 "STEP_DOWN": f"What basic purpose does {skill} serve?",
                 "PROBE": f"Could you give a specific example of how you would use {skill}?",
                 "REDIRECT": f"Could you explain how {skill} relates to the question?",
-                "VERIFY": f"What limitation should be considered when using {skill}?",
+                "VERIFY": [
+                    f"What limitation should be considered when using {skill}?",
+                    f"How would you check that {skill} is working as intended?",
+                    f"What situation could make {skill} unsuitable?",
+                ][min(max(state.get("verify_count", 1) - 1, 0), 2)],
             }
             if self.use_llm and self.llm.available():
                 stage = state["stages"][state.get("stage_index", 0)]
@@ -81,7 +85,10 @@ class InterviewerAgent:
                                       "candidate_context": state.get("cv_text", "")[:1000],
                                       "last_answer": last_answer}, ensure_ascii=False)
                 question = self.llm.chat(ADAPTIVE_QUESTION_PROMPT, payload, temperature=0.3, max_tokens=100)
-                if self._valid_question(question, skill, stage["allow_hints"]):
+                previous_questions = {t.get("content", "").strip().casefold() for t in history
+                                      if t.get("speaker") == "agent"}
+                if (self._valid_question(question, skill, stage["allow_hints"]
+                                         ) and question.strip().casefold() not in previous_questions):
                     return question.strip()
             # shortcut: fixed fallback until a reviewed question bank exists.
             return prompts.get(action, prompts["INITIAL"])

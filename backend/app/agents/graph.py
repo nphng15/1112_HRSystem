@@ -147,6 +147,8 @@ class InterviewEngine:
                 state["criteria"] = next_stage["criteria"]
                 state["criterion_index"] = 0
                 state["step_down_used"] = state["redirect_used"] = state["probe_used"] = state["verify_used"] = False
+                state["verify_count"] = 0
+                state["step_down_reason"] = ""
                 action = "INITIAL"
         elif action == "NEXT_CRITERION":
             if index + 1 >= len(criteria):
@@ -155,16 +157,19 @@ class InterviewEngine:
             else:
                 state["criterion_index"] = index + 1
                 state["step_down_used"] = False
+                state["step_down_reason"] = ""
                 state["redirect_used"] = False
                 state["probe_used"] = False
         elif action == "STEP_DOWN":
             state["step_down_used"] = True
+            state["step_down_reason"] = "low_rating" if assessment.get("rating") == 1 else "dont_know"
         elif action == "REDIRECT":
             state["redirect_used"] = True
         elif action == "PROBE":
             state["probe_used"] = True
         elif action == "VERIFY":
             state["verify_used"] = True
+            state["verify_count"] = state.get("verify_count", 0) + 1
         state["next_action"] = action
         return state
 
