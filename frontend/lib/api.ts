@@ -72,16 +72,16 @@ export const startInterview = (body: {
   `/interview/start`, { method: "POST", body: JSON.stringify(body) });
 
 export const submitAnswer = (sessionId: string, text: string,
-  meta?: { duration_ms?: number; paste_used?: boolean; word_count?: number }) =>
+  meta?: { duration_ms?: number; paste_used?: boolean; word_count?: number; question_id?: string }) =>
   req<AnswerResult>(`/interview/${sessionId}/answer`,
     { method: "POST", body: JSON.stringify({ text, ...(meta || {}) }) });
 
-export async function submitAudio(sessionId: string, blob: Blob): Promise<{
+export async function submitAudio(sessionId: string, blob: Blob, questionId?: string): Promise<{
   text: string; answer_result: AnswerResult | null; note?: string;
 }> {
   const fd = new FormData();
   fd.append("file", blob, "answer.wav");
-  const res = await fetch(`${BASE}/interview/${sessionId}/audio`,
+  const res = await fetch(`${BASE}/interview/${sessionId}/audio${questionId ? `?question_id=${encodeURIComponent(questionId)}` : ""}`,
     { method: "POST", body: fd });
   if (res.status === 501) throw new Error("STT offline");
   if (!res.ok) throw new Error((await res.json()).detail || `audio ${res.status}`);
@@ -89,17 +89,17 @@ export async function submitAudio(sessionId: string, blob: Blob): Promise<{
 }
 
 export const getTranscript = (sessionId: string) =>
-  req<{ session: InterviewSession; transcript: Transcript[]; evaluations: Evaluation[] }>(
+  req<{ session: InterviewSession; transcript: Transcript[]; evaluations: Evaluation[]; question_id?: string; s_interview: number | null; score_status: string; stages: unknown[] }>(
     `/interview/${sessionId}/transcript`);
 
 // ---- Fusion + Explainability + Override ----
 export const runFusion = (sessionId: string, alpha?: number, beta?: number) =>
-  req<{ fusion: FusionResult; explain: Explainability }>(
+  req<{ fusion: FusionResult | null; explain: Explainability | null; status?: string }>(
     `/fusion/${sessionId}`,
     { method: "POST", body: JSON.stringify({ alpha, beta }) });
 
 export const getFusion = (sessionId: string) =>
-  req<{ fusion: FusionResult; explain: Explainability }>(`/fusion/${sessionId}`);
+  req<{ fusion: FusionResult | null; explain: Explainability | null; status?: string }>(`/fusion/${sessionId}`);
 
 export const overrideScore = (sessionId: string, score: number, reason: string, actor: string) =>
   req<FusionResult>(`/fusion/${sessionId}/override`,

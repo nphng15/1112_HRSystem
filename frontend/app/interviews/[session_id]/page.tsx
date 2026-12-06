@@ -28,7 +28,8 @@ export default function InterviewRoomPage() {
   const [sending, setSending] = useState(false);
   const [recording, setRecording] = useState(false);
   const [done, setDone] = useState(false);
-  const [sInt, setSInt] = useState(0);
+  const [sInt, setSInt] = useState<number | null>(null);
+  const [questionId, setQuestionId] = useState<string | undefined>();
   const [err, setErr] = useState("");
   const [fused, setFused] = useState<any>(null);
 
@@ -49,6 +50,7 @@ export default function InterviewRoomPage() {
     getTranscript(session_id)
       .then((r) => {
         setSess(r.session);
+        setQuestionId(r.question_id);
         const list: ChatMsg[] = r.transcript.map((t) => ({
           speaker: t.speaker,
           content: t.content,
@@ -59,10 +61,7 @@ export default function InterviewRoomPage() {
         setMsgs(list);
         setDone(r.session.status === "completed");
 
-        const evals = r.evaluations.filter((e) => e.s_interview != null);
-        if (evals.length > 0) {
-          setSInt(evals[evals.length - 1].s_interview || 0);
-        }
+        setSInt(r.s_interview);
       })
       .catch((e) => setErr(e.message));
   }, [session_id]);
@@ -81,6 +80,7 @@ export default function InterviewRoomPage() {
     setMsgs((m) => [...m, { speaker: "candidate", content: text }]);
 
     const meta = {
+      question_id: questionId,
       duration_ms: typingStart ? Date.now() - typingStart : undefined,
       paste_used: pasted || undefined,
       word_count: text.split(/\s+/).length,
@@ -97,10 +97,11 @@ export default function InterviewRoomPage() {
       setErr(e.message);
     }
     setSending(false);
-  }, [input, sending, done, session_id, typingStart, pasted]);
+  }, [input, sending, done, session_id, typingStart, pasted, questionId]);
 
   // Xử lý phản hồi từ Agent Engine
   function handleResult(r: AnswerResult & { anti_cheat?: any }) {
+    setQuestionId(r.question_id ?? undefined);
     if (r.anti_cheat?.flags?.length) {
       setErr(
         `Cảnh báo Anti-Cheat: Phát hiện hành vi ${r.anti_cheat.flags.join(", ")} (Tốc độ: ${r.anti_cheat.wpm} wpm)`
@@ -166,7 +167,7 @@ export default function InterviewRoomPage() {
         setMsgs((m) => [...m, { speaker: "candidate", content: "[Đang chuyển đổi giọng nói sang văn bản…]" }]);
 
         try {
-          const r = await submitAudio(session_id, blob);
+          const r = await submitAudio(session_id, blob, questionId);
           setMsgs((m) => {
             const c = [...m];
             const i = c
@@ -258,7 +259,7 @@ export default function InterviewRoomPage() {
                 Tiến độ: <span className="text-white font-semibold">{qCount}/{maxQ}</span>
               </div>
               <div className="text-teal-light text-xs font-semibold">
-                S_Int: {sInt.toFixed(3)}
+                S_Int: {sInt == null ? "Chờ đánh giá" : sInt.toFixed(3)}
               </div>
             </div>
           </div>
@@ -425,7 +426,7 @@ export default function InterviewRoomPage() {
             </div>
             <div className="flex justify-between pt-1 border-t border-edge/40">
               <span className="text-slate-400 font-sans">S_Interview hiện tại:</span>
-              <span className="font-bold text-teal-light">{sInt.toFixed(3)}</span>
+              <span className="font-bold text-teal-light">{sInt == null ? "Chờ đánh giá" : sInt.toFixed(3)}</span>
             </div>
           </div>
         </div>

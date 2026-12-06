@@ -1,0 +1,231 @@
+{
+  "note": "Synthetic examples, not validated hiring rubrics; replace placeholder IDs with real database IDs.",
+  "profiles": {
+    "java_junior": {
+      "start_request": {
+        "candidate_id": "<candidate-id>",
+        "job_id": "<job-id>",
+        "profile": "java_junior",
+        "max_questions": 12,
+        "timeout_seconds": 1800
+      },
+      "resolved_stages": [
+        {
+          "id": "java_fundamentals",
+          "goal": "Explain Java objects and exception handling",
+          "min_turns": 2,
+          "max_turns": 5,
+          "probing_style": "neutral",
+          "allow_hints": false,
+          "exit_criteria": "",
+          "max_probes_per_criterion": 2,
+          "criteria": [
+            {
+              "skill": "Java",
+              "status": "not_observed",
+              "rating": null,
+              "evidence": [],
+              "rubric": {
+                "1": "Confuses class and object in a concrete example",
+                "2": "Identifies an object but incorrectly describes its state",
+                "3": "Explains class, instance and fields correctly",
+                "4": "Explains encapsulation with a concrete example",
+                "5": "Explains an appropriate object model and a relevant limitation"
+              }
+            },
+            {
+              "skill": "Exceptions",
+              "status": "not_observed",
+              "rating": null,
+              "evidence": [],
+              "rubric": {
+                "1": "Claims exceptions never affect control flow",
+                "2": "Recognizes failure but proposes an invalid handling approach",
+                "3": "Explains try/catch and a relevant recovery",
+                "4": "Explains appropriate handling and resource cleanup",
+                "5": "Explains propagation, cleanup and a relevant test"
+              }
+            }
+          ],
+          "turns_used": 0,
+          "status": "pending",
+          "exit_reason": null
+        },
+        {
+          "id": "project_api",
+          "goal": "Explain an API and its database access",
+          "min_turns": 2,
+          "max_turns": 5,
+          "probing_style": "neutral",
+          "allow_hints": false,
+          "exit_criteria": "",
+          "max_probes_per_criterion": 2,
+          "criteria": [
+            {
+              "skill": "REST",
+              "status": "not_observed",
+              "rating": null,
+              "evidence": [],
+              "rubric": {
+                "1": "Confuses a request with its response in a concrete explanation",
+                "2": "Describes a route but gives an incorrect handling sequence",
+                "3": "Explains controller, processing and response",
+                "4": "Explains input validation and client error handling",
+                "5": "Explains request flow, errors and a relevant API test"
+              }
+            },
+            {
+              "skill": "SQL",
+              "status": "not_observed",
+              "rating": null,
+              "evidence": [],
+              "rubric": {
+                "1": "Gives a concretely incorrect query interpretation",
+                "2": "Recognizes tables but incorrectly describes filtering or joins",
+                "3": "Explains a correct query and result",
+                "4": "Explains a join or transaction with a valid example",
+                "5": "Explains a correct query, edge case and verification"
+              }
+            }
+          ],
+          "turns_used": 0,
+          "status": "pending",
+          "exit_reason": null
+        }
+      ]
+    },
+    "senior_backend": {
+      "start_request": {
+        "candidate_id": "<candidate-id>",
+        "job_id": "<job-id>",
+        "profile": "senior_backend",
+        "max_questions": 12,
+        "timeout_seconds": 1800
+      },
+      "resolved_stages": [
+        {
+          "id": "project_deep_dive",
+          "goal": "Explore a real project, bottleneck, solution and trade-off",
+          "min_turns": 2,
+          "max_turns": 5,
+          "probing_style": "challenge_assumptions",
+          "allow_hints": false,
+          "exit_criteria": "A bottleneck, chosen solution and its trade-off are explained.",
+          "max_probes_per_criterion": 2,
+          "criteria": [
+            {
+              "skill": "Java",
+              "status": "not_observed",
+              "rating": null,
+              "evidence": [],
+              "rubric": {
+                "1": "Proposes a demonstrably unsafe concurrency approach",
+                "2": "Explains a mechanism but misidentifies a relevant failure",
+                "3": "Explains a valid implementation and its constraints",
+                "4": "Compares valid approaches using workload evidence",
+                "5": "Explains trade-offs, failure modes, measurement and rollout"
+              }
+            },
+            {
+              "skill": "Kafka",
+              "status": "not_observed",
+              "rating": null,
+              "evidence": [],
+              "rubric": {
+                "1": "Makes a demonstrably incorrect delivery guarantee",
+                "2": "Describes messaging but proposes an unsafe failure response",
+                "3": "Explains partitions, consumers and a valid failure response",
+                "4": "Explains ordering, retries and idempotency trade-offs",
+                "5": "Connects throughput, delivery semantics, observability and recovery"
+              }
+            },
+            {
+              "skill": "SQL",
+              "status": "not_observed",
+              "rating": null,
+              "evidence": [],
+              "rubric": {
+                "1": "Proposes a demonstrably incorrect consistency solution",
+                "2": "Recognizes a bottleneck but proposes an invalid remedy",
+                "3": "Explains a valid schema or query plan with constraints",
+                "4": "Compares indexing, transactions or scaling alternatives",
+                "5": "Connects workload evidence, consistency, failures and rollout"
+              }
+            }
+          ],
+          "turns_used": 0,
+          "status": "pending",
+          "exit_reason": null
+        },
+        {
+          "id": "system_design",
+          "goal": "Design a job-related scalable service",
+          "min_turns": 3,
+          "max_turns": 6,
+          "probing_style": "constraint_escalation",
+          "allow_hints": false,
+          "exit_criteria": "Data model, scaling strategy and failure handling are explained.",
+          "max_probes_per_criterion": 2,
+          "criteria": [
+            {
+              "skill": "Java",
+              "status": "not_observed",
+              "rating": null,
+              "evidence": [],
+              "rubric": {
+                "1": "Proposes a demonstrably unsafe concurrency approach",
+                "2": "Explains a mechanism but misidentifies a relevant failure",
+                "3": "Explains a valid implementation and its constraints",
+                "4": "Compares valid approaches using workload evidence",
+                "5": "Explains trade-offs, failure modes, measurement and rollout"
+              }
+            },
+            {
+              "skill": "Kafka",
+              "status": "not_observed",
+              "rating": null,
+              "evidence": [],
+              "rubric": {
+                "1": "Makes a demonstrably incorrect delivery guarantee",
+                "2": "Describes messaging but proposes an unsafe failure response",
+                "3": "Explains partitions, consumers and a valid failure response",
+                "4": "Explains ordering, retries and idempotency trade-offs",
+                "5": "Connects throughput, delivery semantics, observability and recovery"
+              }
+            },
+            {
+              "skill": "SQL",
+              "status": "not_observed",
+              "rating": null,
+              "evidence": [],
+              "rubric": {
+                "1": "Proposes a demonstrably incorrect consistency solution",
+                "2": "Recognizes a bottleneck but proposes an invalid remedy",
+                "3": "Explains a valid schema or query plan with constraints",
+                "4": "Compares indexing, transactions or scaling alternatives",
+                "5": "Connects workload evidence, consistency, failures and rollout"
+              }
+            }
+          ],
+          "turns_used": 0,
+          "status": "pending",
+          "exit_reason": null
+        }
+      ]
+    }
+  },
+  "answer_request": {
+    "text": "I don't know",
+    "question_id": "<question-id-returned-by-API>"
+  },
+  "review_request": {
+    "score": 0.75,
+    "actor": "hr:reviewer",
+    "reason": "Reviewed all criterion evidence"
+  },
+  "expected_before_review": {
+    "s_interview": null,
+    "status": "awaiting_review",
+    "fusion": null
+  }
+}

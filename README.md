@@ -136,4 +136,6 @@ python eval/run_ablation_inspector.py
 
 ---
 
-**Mở xong** → sidebar hiện **API online** → bạn vào `/jobs` tạo job → Bulk Upload CV → Run Screening → `/interviews` Start → chat → Dashboard xem fusion + discrepancy flag.
+**Mở xong** → sidebar hiện **API online** → bạn vào `/jobs` tạo job → Bulk Upload CV → Run Screening → `/interviews` Start → chat → người đánh giá xác nhận điểm qua API review → tính fusion.
+
+Workflow phỏng vấn, rubric mẫu và cách gọi API: [docs/interview/cyclic_graph](docs/interview/cyclic_graph/README.md).
