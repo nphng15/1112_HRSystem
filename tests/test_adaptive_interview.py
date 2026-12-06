@@ -39,7 +39,7 @@ class AdaptiveInterviewTests(unittest.TestCase):
     def test_criteria_derive_from_must_haves_and_are_deduplicated(self):
         criteria = create_criteria([" Java ", "java", "SQL"], ["Docker"])
         self.assertEqual([item["skill"] for item in criteria], ["Java", "SQL"])
-        self.assertEqual(set(criteria[0]["rubric"]), {"1", "2", "3"})
+        self.assertEqual(set(criteria[0]["rubric"]), {"1", "2", "3", "4", "5"})
         self.assertIsNone(criteria[0]["rating"])
         self.assertEqual(create_criteria([" "], ["Java"])[0]["skill"], "Java")
 
@@ -116,7 +116,7 @@ class AdaptiveInterviewTests(unittest.TestCase):
         output["evidence"] = "invented quote"
         self.assertEqual(evaluator.assess_criterion("How?", "I used Java.", criterion)["status"], "uncertain")
         output["evidence"] = "used Java"
-        output["rating"] = 4
+        output["rating"] = 6
         self.assertEqual(evaluator.assess_criterion("How?", "I used Java.", criterion)["status"], "uncertain")
         output["status"] = []
         self.assertEqual(evaluator.assess_criterion("How?", "I used Java.", criterion)["status"], "uncertain")
@@ -126,6 +126,7 @@ class AdaptiveInterviewTests(unittest.TestCase):
         engine.evaluator.assess_criterion = lambda *args: {
             "status": "partial", "rating": None, "evidence": "Java", "reason": "incomplete"
         }
+        self.assertEqual(engine.answer(state, "I used Java.")["next_action"], "PROBE")
         self.assertEqual(engine.answer(state, "I used Java.")["next_action"], "PROBE")
         self.assertEqual(engine.answer(state, "I used Java.")["next_action"], "NEXT_CRITERION")
         engine, state = self.make_session()
@@ -265,6 +266,38 @@ class AdaptiveInterviewTests(unittest.TestCase):
         self.assertTrue(InterviewerAgent._valid_question("How did you use Java?", "Java", False))
         for question in ("Use Java? Also SQL?", "The answer is Java?", "How did you use SQL?"):
             self.assertFalse(InterviewerAgent._valid_question(question, "Java", False))
+
+    def test_timeout_preserves_unassessed_score(self):
+        engine, state = self.make_session()
+        state["deadline"] = 0
+        result = engine.answer(state, "Java")
+        self.assertTrue(result["done"])
+        self.assertFalse(result["accepted_answer"])
+        self.assertIsNone(result["s_interview"])
+        self.assertEqual(state["stages"][0]["status"], "interrupted")
+        self.assertEqual(len(state["transcript"]), 1)
+
+    def test_duplicate_answer_survives_restore_and_rejects_conflicting_payload(self):
+        engine, state = self.make_session()
+        qid = state["question_id"]
+        first = engine.answer(state, "I don't know", qid)
+        state = json.loads(json.dumps(state))
+        size = len(state["transcript"])
+        replay = engine.answer(state, "I don't know", qid)
+        self.assertTrue(replay["replayed"])
+        self.assertEqual(replay["question_id"], first["question_id"])
+        self.assertEqual(len(state["transcript"]), size)
+        with self.assertRaises(ValueError):
+            engine.answer(state, "changed answer", qid)
+        with self.assertRaises(ValueError):
+            engine.answer(state, "Java", "unknown-id")
+
+    def test_rubrics_are_specific_to_skill_and_level(self):
+        java = create_criteria(["Java"], [], "junior")[0]["rubric"]
+        sql = create_criteria(["SQL"], [], "junior")[0]["rubric"]
+        senior = create_criteria(["Java"], [], "senior")[0]["rubric"]
+        self.assertNotEqual(java, sql)
+        self.assertNotEqual(java, senior)
 
 
 if __name__ == "__main__":

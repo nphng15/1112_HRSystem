@@ -1,5 +1,6 @@
 from typing import Annotated, TypedDict, List, Dict, Any, Optional
 import operator
+import time
 
 
 def _append(old: List, new: List) -> List:
@@ -27,7 +28,12 @@ class InterviewState(TypedDict, total=False):
     next_question: str
     question_count: Annotated[int, operator.add]
     flags: Annotated[List[str], _append]
-    s_interview: float
+    s_interview: Optional[float]
+    score_status: str
+    deadline: float
+    answer_receipts: Dict[str, Any]
+    question_id: str
+    probe_count: int
     done: bool
     max_questions: int
     seniority: str            # C2: entry | mid | senior | lead
@@ -52,7 +58,8 @@ def new_state(session_id: str, jd_text: str, cv_text: str,
               seniority: str = "mid",
               company_context: str = "", must_have: Optional[List[str]] = None,
               nice_to_have: Optional[List[str]] = None,
-              stages: Optional[List[Dict[str, Any]]] = None) -> InterviewState:
+              stages: Optional[List[Dict[str, Any]]] = None,
+              timeout_seconds: int = 1800) -> InterviewState:
     from backend.app.agents.interview_policy import create_stages
     stage_list = create_stages(stages, must_have or [], jd_skills or [], max_questions, seniority)
     stage_list[0]["status"] = "in_progress"
@@ -66,7 +73,11 @@ def new_state(session_id: str, jd_text: str, cv_text: str,
         next_question="",
         question_count=0,
         flags=[],
-        s_interview=0.0,
+        s_interview=None,
+        score_status="awaiting_review",
+        deadline=time.time() + timeout_seconds,
+        answer_receipts={},
+        probe_count=0,
         done=False,
         max_questions=max_questions,
         seniority=seniority,

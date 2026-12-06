@@ -2,6 +2,7 @@
 
 import copy
 import re
+from backend.app.agents.profiles import rubric_for
 
 
 def create_criteria(must_have, jd_skills, seniority="mid"):
@@ -18,11 +19,7 @@ def create_criteria(must_have, jd_skills, seniority="mid"):
             "status": "not_observed",
             "rating": None,
             "evidence": [],
-            "rubric": {
-                "1": f"A specific, demonstrably incorrect explanation of {skill}.",
-                "2": f"A correct explanation or relevant example of {skill} appropriate for {seniority} level.",
-                "3": f"A correct applied example of {skill} with reasoning above the {seniority} baseline.",
-            },
+            "rubric": rubric_for(skill, "junior" if seniority == "entry" else seniority),
         })
     if result:
         return result
@@ -51,6 +48,8 @@ def create_stages(config, must_have, jd_skills, max_questions, seniority="mid"):
             raise ValueError("stage turns must satisfy 1 <= min_turns <= max_turns")
         if type(spec.get("allow_hints", False)) is not bool:
             raise ValueError("allow_hints must be a boolean")
+        if type(spec.get("max_probes_per_criterion", 2)) is not int or not 0 <= spec.get("max_probes_per_criterion", 2) <= 5:
+            raise ValueError("max_probes_per_criterion must be between 0 and 5")
         ids.add(stage_id)
         selected = spec.get("criterion_skills")
         if selected is None:
@@ -66,6 +65,7 @@ def create_stages(config, must_have, jd_skills, max_questions, seniority="mid"):
                        "probing_style": str(spec.get("probing_style", "neutral")),
                        "allow_hints": bool(spec.get("allow_hints", False)),
                        "exit_criteria": str(spec.get("exit_criteria", "")),
+                       "max_probes_per_criterion": spec.get("max_probes_per_criterion", 2),
                        "criteria": criteria, "turns_used": 0, "status": "pending", "exit_reason": None})
     return stages
 
@@ -95,15 +95,19 @@ def route(state, assessment):
         return "CLOSE_STAGE_COVERED"
     if assessment.get("status") == "dont_know" and not state.get("step_down_used"):
         return "STEP_DOWN"
+    if assessment.get("status") == "dont_know" and state.get("step_down_used"):
+        # A second explicit admission adds no evidence: stop pressing the candidate,
+        # retain both answers for HR and move on, even if this exhausts the stage early.
+        return "NEXT_CRITERION" if state["criterion_index"] + 1 < len(state["criteria"]) else "CLOSE_STAGE_EXHAUSTED"
     if assessment.get("status") == "off_topic" and not state.get("redirect_used"):
         return "REDIRECT"
     after_low_step_down = (state.get("next_action") == "STEP_DOWN"
                            and state.get("step_down_reason") == "low_rating")
     if (assessment.get("status") in ("partial", "contradictory")
-            and not state.get("probe_used") and not after_low_step_down):
+            and state.get("probe_count", 0) < stage.get("max_probes_per_criterion", 2) and not after_low_step_down):
         return "PROBE"
     if (stage.get("exit_criteria") and not stage.get("exit_evaluation", {}).get("met", False)
-            and assessment.get("status") == "sufficient" and not state.get("probe_used")):
+            and assessment.get("status") == "sufficient" and state.get("probe_count", 0) < stage.get("max_probes_per_criterion", 2)):
         return "PROBE"
     if state["criterion_index"] + 1 < len(state["criteria"]):
         return "NEXT_CRITERION"

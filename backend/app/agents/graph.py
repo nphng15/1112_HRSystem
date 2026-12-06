@@ -1,4 +1,6 @@
 from typing import Dict, Any, Optional, List
+import copy
+import time
 
 from backend.app.agents.state import InterviewState, Turn
 from backend.app.agents.llm import LLM
@@ -47,9 +49,11 @@ class InterviewEngine:
             "criterion_index": state.get("criterion_index", 0),
             "action": state.get("next_action", "INITIAL"),
             "stage_id": stage["id"],
+            "question_id": f"{state['session_id']}:q{state.get('question_count', 0) + 1}",
         }
         state.setdefault("transcript", []).append(turn)
         state["next_question"] = q
+        state["question_id"] = turn["question_id"]
         state["question_count"] = state.get("question_count", 0) + 1
         stage["turns_used"] += 1
         return state
@@ -86,10 +90,6 @@ class InterviewEngine:
         elif unknown:
             assessment = {"status": "dont_know", "rating": None, "evidence": "", "reason": "explicit dont_know"}
         else:
-            sc = self.evaluator.score(last_q.get("content", ""), answer,
-                                      state.get("jd_skills") or [])
-            turn["scores"] = sc
-            turn["rationale"] = sc.get("rationale", "")
             assessment = self.evaluator.assess_criterion(last_q.get("content", ""), answer, criterion)
 
         if assessment["status"] == "sufficient" and last_q.get("action") == "STEP_DOWN":
@@ -124,11 +124,15 @@ class InterviewEngine:
         transcript.append(turn)
         stage["exit_evaluation"] = self.evaluator.assess_stage_exit(stage, transcript)
 
-        scored = [t["scores"].get("s_interview", 0.0) for t in transcript
-                  if t.get("speaker") == "candidate" and not t.get("injection_flag") and t.get("scores")]
-        state["s_interview"] = round(sum(scored) / len(scored), 4) if scored else 0.0
+        # Rubric ratings are evidence for HR, never an automatically aggregated interview score.
+        state["s_interview"] = None
+        state["score_status"] = "awaiting_review"
 
         action = route(state, assessment)
+        if state.get("deadline") is not None and time.time() >= state["deadline"]:
+            stage["status"], stage["exit_reason"], stage["review_required"] = "interrupted", "timeout", True
+            state["done"], state["next_action"] = True, "END"
+            return state
         if action == "END":
             stage["status"] = "closed"
             stage["exit_reason"] = "max_questions"
@@ -148,6 +152,7 @@ class InterviewEngine:
                 state["criterion_index"] = 0
                 state["step_down_used"] = state["redirect_used"] = state["probe_used"] = state["verify_used"] = False
                 state["verify_count"] = 0
+                state["probe_count"] = 0
                 state["step_down_reason"] = ""
                 action = "INITIAL"
         elif action == "NEXT_CRITERION":
@@ -160,6 +165,7 @@ class InterviewEngine:
                 state["step_down_reason"] = ""
                 state["redirect_used"] = False
                 state["probe_used"] = False
+                state["probe_count"] = 0
         elif action == "STEP_DOWN":
             state["step_down_used"] = True
             state["step_down_reason"] = "low_rating" if assessment.get("rating") == 1 else "dont_know"
@@ -167,10 +173,13 @@ class InterviewEngine:
             state["redirect_used"] = True
         elif action == "PROBE":
             state["probe_used"] = True
+            state["probe_count"] = state.get("probe_count", 0) + 1
         elif action == "VERIFY":
             state["verify_used"] = True
             state["verify_count"] = state.get("verify_count", 0) + 1
         state["next_action"] = action
+        if stage["status"] == "closed":
+            stage["review_required"] = stage["exit_reason"] != "criteria_covered"
         return state
 
     # ------------------------------------------------------------ public API
@@ -180,13 +189,26 @@ class InterviewEngine:
             self.node_ask(state)
         return state["next_question"]
 
-    def answer(self, state: InterviewState, text: str) -> Dict[str, Any]:
+    def answer(self, state: InterviewState, text: str, question_id: Optional[str] = None) -> Dict[str, Any]:
         """
         Nạp câu trả lời ứng viên -> xử lý -> sinh câu hỏi tiếp (nếu chưa xong).
         Trả {flagged, flag_type, done, next_question?, s_interview}
         """
+        receipts = state.setdefault("answer_receipts", {})
+        if question_id in receipts:
+            if receipts[question_id]["text"] != text:
+                raise ValueError("Question already answered with different text")
+            return {**copy.deepcopy(receipts[question_id]["result"]), "replayed": True}
         if state.get("done"):
             raise ValueError("Interview session is already complete")
+        if question_id is not None and question_id != state.get("question_id"):
+            raise ValueError("Stale or unknown question_id")
+        if state.get("deadline") is not None and time.time() >= state["deadline"]:
+            stage = self._current_stage(state)
+            stage["status"], stage["exit_reason"] = "interrupted", "timeout"
+            state["done"], state["next_action"] = True, "END"
+            return {"done": True, "flagged": False, "next_question": None, "s_interview": None,
+                    "accepted_answer": False, "next_action": "END", "stages": state["stages"]}
         if not state.get("transcript") or state["transcript"][-1].get("speaker") != "agent":
             raise ValueError("No pending interview question")
         self.node_process_answer(state, text)
@@ -196,7 +218,7 @@ class InterviewEngine:
         if not state.get("done"):
             self.node_ask(state)
 
-        return {
+        result = {
             "flagged": flagged,
             "flag_type": last.get("injection_reason", "") if flagged else "",
             "done": state.get("done", False),
@@ -206,7 +228,12 @@ class InterviewEngine:
             "criteria": state.get("criteria", []),
             "next_action": state.get("next_action"),
             "stages": state.get("stages", []),
+            "question_id": None if state.get("done") else state.get("question_id"),
+            "score_status": state.get("score_status", "awaiting_review"),
         }
+        if question_id is not None:
+            receipts[question_id] = {"text": text, "result": copy.deepcopy(result)}
+        return result
 
     def build_stategraph(self):
         """The HTTP workflow pauses for user input; it cannot auto-run a StateGraph."""

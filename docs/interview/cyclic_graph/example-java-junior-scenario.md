@@ -11,4 +11,4 @@
 
 Nếu LLM offline hoặc trả output không hợp lệ ở lượt 3 thì trạng thái là `uncertain`; router chuyển criterion hoặc kết thúc nếu đã hết criterion, không mặc định chạy `PROBE`. Câu trả lời step-down không đủ để tự gán rating mức mục tiêu.
 
-Code hỗ trợ stage qua `stages` trong API; [examples.json](examples.json) là kịch bản thiết kế với stage và trace, không phải transcript được thực thi tự động. Schema trong file ví dụ không phải body API; xem cấu hình gọi API ở [README](README.md). Các rubric và câu hỏi chưa được kiểm chứng.
+Ví dụ trên dùng một stage tùy chỉnh với hai skill để minh họa nhánh. Profile `java_junior` mặc định có hai stage và bốn skill; request API và rubric cụ thể nằm trong [examples.json](examples.json). `s_interview` vẫn null sau phỏng vấn; HR đọc các tiêu chí rồi gọi API review với điểm 0–1, sau đó mới có fusion. Các câu trả lời trong bảng là giả lập, chưa thử với ứng viên thật.

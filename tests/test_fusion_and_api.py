@@ -243,6 +243,14 @@ def test_interview_full_flow_and_fusion(client):
     # fusion
     f = client.post(f"/api/v1/fusion/{sid}", json={})
     assert f.status_code == 200, f.text
+    assert f.json()["fusion"] is None
+    assert f.json()["status"] == "awaiting_review"
+    review = client.post(f"/api/v1/interview/{sid}/review", json={
+        "score": 0.7, "actor": "hr:test", "reason": "Reviewed criterion evidence"})
+    assert review.status_code == 200, review.text
+    from backend.app import main
+    main._ENGINES.pop(sid, None)
+    f = client.post(f"/api/v1/fusion/{sid}", json={})
     body = f.json()
     assert 0.0 <= body["fusion"]["s_final"] <= 1.0
     assert "explain" in body and "rationale" in body["explain"]
@@ -259,6 +267,94 @@ def test_interview_full_flow_and_fusion(client):
     assert ev.status_code == 200
     assert ev.json()["fusion"]["hr_override_score"] == 0.85
     assert any(a["action"] == "override_score" for a in ev.json()["audit"])
+
+
+def test_profile_replay_and_human_zero_score(client, monkeypatch):
+    from backend.app import main
+    monkeypatch.setattr(main._llm, "available", lambda: False)
+    job = client.post("/api/v1/jobs", json={"title": "Java junior", "description": "REST services"}).json()["job_id"]
+    resume = _mk_resume(client, job)
+    started = client.post("/api/v1/interview/start", json={"job_id": job,
+        "candidate_id": resume["candidate_id"], "profile": "java_junior", "max_questions": 1,
+        "approved_additional_skills": ["Testing"]})
+    assert started.status_code == 201, started.text
+    sid, qid = started.json()["session_id"], started.json()["question_id"]
+    assert [s["id"] for s in main._ENGINES[sid]["state"]["stages"]] == ["java_fundamentals", "project_api"]
+    assert all("Testing" in [c["skill"] for c in s["criteria"]]
+               for s in main._ENGINES[sid]["state"]["stages"])
+    path = f"/api/v1/interview/{sid}/answer"
+    payload = {"text": "I don't know", "question_id": qid}
+    first = client.post(path, json=payload)
+    assert first.json()["done"]
+    assert first.json()["s_interview"] is None
+    main._ENGINES.pop(sid)
+    replay = client.post(path, json=payload)
+    assert replay.status_code == 200
+    assert replay.json()["replayed"]
+    assert len(client.get(f"/api/v1/interview/{sid}/transcript").json()["stages"]) == 2
+    assert client.post(path, json={**payload, "text": "changed"}).status_code == 409
+    pending = client.post(f"/api/v1/fusion/{sid}", json={}).json()
+    assert pending["fusion"] is None
+    review = client.post(f"/api/v1/interview/{sid}/review", json={"score": 0,
+        "actor": "hr:test", "reason": "Reviewed full transcript"})
+    assert review.status_code == 200, review.text
+    main._ENGINES.pop(sid, None)
+    assert client.post(f"/api/v1/fusion/{sid}", json={}).json()["fusion"]["s_interview"] == 0
+    assert client.post(f"/api/v1/interview/{sid}/review", json={"score": 0.8,
+        "actor": "hr:test", "reason": "Corrected review"}).status_code == 200
+    assert client.get(f"/api/v1/fusion/{sid}").status_code == 404
+
+
+def test_criteria_proposals_are_draft_only(client, monkeypatch):
+    from backend.app import main
+    monkeypatch.setattr(main._llm, "available", lambda: True)
+    monkeypatch.setattr(main._llm, "chat", lambda *args, **kwargs: '{"skills":["Testing"]}')
+    count = len(main._ENGINES)
+    result = client.post("/api/v1/interview/criteria/propose", json={"must_have_skills": ["Java"]})
+    assert result.status_code == 200
+    assert result.json()["requires_approval"]
+    assert result.json()["proposals"] == ["Testing"]
+    assert len(main._ENGINES) == count
+
+
+def test_answer_persistence_failure_rolls_back_ram(client, monkeypatch):
+    from backend.app import main
+    monkeypatch.setattr(main._llm, "available", lambda: False)
+    job_id = _mk_job(client)
+    resume = _mk_resume(client, job_id)
+    start = client.post("/api/v1/interview/start", json={"job_id": job_id,
+        "candidate_id": resume["candidate_id"], "max_questions": 3}).json()
+    sid, qid = start["session_id"], start["question_id"]
+    save = main.dbx.save_session_state
+    def fail(*args):
+        raise RuntimeError("simulated database failure")
+    monkeypatch.setattr(main.dbx, "save_session_state", fail)
+    payload = {"text": "I don't know", "question_id": qid}
+    with pytest.raises(RuntimeError):
+        client.post(f"/api/v1/interview/{sid}/answer", json=payload)
+    assert main._ENGINES[sid]["state"]["question_count"] == 1
+    assert len(main._ENGINES[sid]["state"]["transcript"]) == 1
+    monkeypatch.setattr(main.dbx, "save_session_state", save)
+    retried = client.post(f"/api/v1/interview/{sid}/answer", json=payload)
+    assert retried.status_code == 200, retried.text
+    assert len(client.get(f"/api/v1/interview/{sid}/transcript").json()["transcript"]) == 3
+
+
+def test_timeout_does_not_duplicate_previous_answer(client, monkeypatch):
+    from backend.app import main
+    monkeypatch.setattr(main._llm, "available", lambda: False)
+    job = _mk_job(client)
+    resume = _mk_resume(client, job)
+    start = client.post("/api/v1/interview/start", json={"job_id": job,
+        "candidate_id": resume["candidate_id"], "max_questions": 4}).json()
+    sid = start["session_id"]
+    first = client.post(f"/api/v1/interview/{sid}/answer", json={"text": "I don't know", "question_id": start["question_id"]}).json()
+    main._ENGINES[sid]["state"]["deadline"] = 0
+    end = client.post(f"/api/v1/interview/{sid}/answer", json={"text": "Java", "question_id": first["question_id"]})
+    assert end.status_code == 200
+    assert end.json()["done"]
+    assert end.json()["accepted_answer"] is False
+    assert len(client.get(f"/api/v1/interview/{sid}/transcript").json()["transcript"]) == 3
 
 
 def test_audio_endpoint_501_when_stt_offline(client):

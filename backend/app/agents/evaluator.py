@@ -69,7 +69,7 @@ class EvaluatorAgent:
         if not isinstance(evidence, str) or not evidence.strip() or evidence not in answer:
             return unavailable
         if data["status"] == "sufficient":
-            if type(rating) is not int or rating not in (1, 2, 3):
+            if type(rating) is not int or str(rating) not in criterion["rubric"]:
                 return unavailable
         elif rating is not None:
             return unavailable
@@ -91,7 +91,7 @@ class EvaluatorAgent:
             return None
         rating, citations = data.get("rating"), data.get("citations")
         if data["status"] == "sufficient":
-            if type(rating) is not int or rating not in (1, 2, 3):
+            if type(rating) is not int or str(rating) not in criterion["rubric"]:
                 return None
         elif rating is not None:
             return None

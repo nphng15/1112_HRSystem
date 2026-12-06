@@ -156,5 +156,6 @@ export interface AnswerResult {
   flag_type: string;
   done: boolean;
   next_question?: string | null;
-  s_interview: number;
+  s_interview: number | null;
+  question_id?: string | null;
 }

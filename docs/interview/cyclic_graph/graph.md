@@ -2,7 +2,7 @@
 
 ![Sơ đồ graph đề xuất nền trắng](interview-graph.svg)
 
-Sơ đồ thể hiện thiết kế mục tiêu. Code đã hỗ trợ stage, đánh giá điều kiện thoát, vòng hỏi/đánh giá/router và validator cơ bản; chưa có LangGraph checkpoint, timeout, idempotency theo question ID hoặc kiểm chứng ngữ nghĩa đầy đủ. Xem [README](README.md).
+Sơ đồ thể hiện thiết kế mục tiêu. Code đã hỗ trợ stage, đánh giá điều kiện thoát, vòng hỏi/đánh giá/router và validator cơ bản; đã có timeout tại request và receipt theo question ID; chưa có LangGraph checkpoint hoặc kiểm chứng ngữ nghĩa đầy đủ. Xem [README](README.md).
 
 Luồng MVP: `must-have → criteria/rubric → hỏi → inspect → evaluate → router → hỏi tiếp/kết thúc`. Nếu không có LLM hoặc output không hợp lệ, criterion giữ `uncertain`, không tự gán rubric rating.
 
@@ -10,7 +10,7 @@ Luồng MVP: `must-have → criteria/rubric → hỏi → inspect → evaluate �
 |---|---|---|
 | 1 | Đã đạt `max_questions` | `END` |
 | 2 | Đạt `max_turns` của stage | Đóng stage và chuyển stage kế |
-| 3 | Rating 1/3 và chưa step-down | `STEP_DOWN` một lần; giữ bằng chứng |
+| 3 | Rating 1/5 và chưa step-down | `STEP_DOWN` một lần; giữ bằng chứng |
 | 4 | Đạt `min_turns`, đủ criterion và `exit_criteria` | Đóng stage và chuyển stage kế |
 | 5 | Không biết, lạc đề, hoặc bằng chứng thiếu/mâu thuẫn | `STEP_DOWN`, `REDIRECT`, `PROBE` theo hạn mức |
 | 6 | Còn criterion khác | `NEXT_CRITERION` |
