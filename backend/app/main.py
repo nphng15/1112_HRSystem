@@ -438,7 +438,11 @@ def _session_or_404(session_id: str) -> Dict[str, Any]:
         st = new_state(session_id, st_json.get("jd_text", ""),
                        st_json.get("cv_text", ""),
                        jd_skills=st_json.get("jd_skills", []),
-                       max_questions=st_json.get("max_questions", 6))
+                       max_questions=st_json.get("max_questions", 6),
+                       seniority=st_json.get("seniority", "mid"),
+                       company_context=st_json.get("company_context", ""),
+                       must_have=st_json.get("must_have", []),
+                       nice_to_have=st_json.get("nice_to_have", []))
         st.update(st_json)  
         sess = {
             "engine": engine, "state": st,
@@ -514,6 +518,8 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
     st = sess["state"]
     engine: InterviewEngine = sess["engine"]
 
+    if st.get("done"):
+        raise HTTPException(409, "Interview session is already complete")
     result = engine.answer(st, text)
     transcript = st["transcript"]
 
@@ -541,7 +547,7 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
             dbx.insert_evaluation(conn, session_id, None,
                                   {"s_interview": st.get("s_interview", 0.0),
                                    "rationale": "session aggregate"})
-        if body.duration_ms is not None or body.paste_used:
+        if body is not None and (body.duration_ms is not None or body.paste_used):
             flags = []
             wc = body.word_count or len(body.text.split())
             wpm = wc / (body.duration_ms / 60000.0) if body.duration_ms else None

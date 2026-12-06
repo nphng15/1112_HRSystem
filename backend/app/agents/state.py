@@ -34,6 +34,12 @@ class InterviewState(TypedDict, total=False):
     company_context: str       # B: văn hóa/đội nhóm/phúc lợi công ty
     must_have: List[str]       # B: kỹ năng bắt buộc — hỏi trước
     nice_to_have: List[str]    # B: kỹ năng thêm — hỏi sau
+    criteria: List[Dict[str, Any]]
+    criterion_index: int
+    next_action: str
+    step_down_used: bool
+    redirect_used: bool
+    probe_used: bool
 
 
 def new_state(session_id: str, jd_text: str, cv_text: str,
@@ -41,6 +47,7 @@ def new_state(session_id: str, jd_text: str, cv_text: str,
               seniority: str = "mid",
               company_context: str = "", must_have: Optional[List[str]] = None,
               nice_to_have: Optional[List[str]] = None) -> InterviewState:
+    from backend.app.agents.interview_policy import create_criteria
     return InterviewState(
         session_id=session_id,
         jd_text=jd_text,
@@ -58,4 +65,10 @@ def new_state(session_id: str, jd_text: str, cv_text: str,
         company_context=company_context,
         must_have=must_have or [],
         nice_to_have=nice_to_have or [],
+        criteria=create_criteria(must_have or [], jd_skills or []),
+        criterion_index=0,
+        next_action="INITIAL",
+        step_down_used=False,
+        redirect_used=False,
+        probe_used=False,
     )

@@ -1,6 +1,8 @@
 from typing import Dict, Optional, List
 
-from backend.app.agents.prompts import EVALUATOR_PROMPT
+import json
+
+from backend.app.agents.prompts import EVALUATOR_PROMPT, CRITERION_EVALUATOR_PROMPT
 from backend.app.agents.llm import LLM
 
 
@@ -51,6 +53,28 @@ class EvaluatorAgent:
             "rationale": f"heuristic: {n} words, {skill_hits} jd-skill hits",
             "source": "heuristic",
         }
+
+    def assess_criterion(self, question: str, answer: str, criterion: Dict) -> Dict:
+        """Use only validated, answer-linked model output; offline is not assessed."""
+        unavailable = {"status": "uncertain", "rating": None, "evidence": "", "reason": "assessment unavailable"}
+        if not (self.use_llm and self.llm.available()):
+            return unavailable
+        payload = json.dumps({"question": question, "answer": answer, "skill": criterion["skill"],
+                              "rubric": criterion["rubric"]}, ensure_ascii=False)
+        data = self.llm.parse_json(self.llm.chat(CRITERION_EVALUATOR_PROMPT, payload,
+                                                  temperature=0.0, max_tokens=200))
+        if not isinstance(data, dict) or data.get("status") not in {"sufficient", "partial", "off_topic", "uncertain"}:
+            return unavailable
+        evidence, rating = data.get("evidence"), data.get("rating")
+        if not isinstance(evidence, str) or not evidence.strip() or evidence not in answer:
+            return unavailable
+        if data["status"] == "sufficient":
+            if type(rating) is not int or rating not in (1, 2, 3):
+                return unavailable
+        elif rating is not None:
+            return unavailable
+        return {"status": data["status"], "rating": rating, "evidence": evidence,
+                "reason": str(data.get("reason", ""))[:300]}
 
     def score(self, question: str, answer: str, jd_skills: Optional[List[str]] = None) -> Dict:
 

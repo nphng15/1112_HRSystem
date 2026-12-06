@@ -1,35 +1,21 @@
-# Đề xuất cyclic graph cho phỏng vấn
+# Phỏng vấn thích ứng — bản MVP
 
-**Trạng thái:** bản thiết kế để review, chưa triển khai và chưa kiểm chứng trên ứng viên thực tế. Phạm vi bao gồm nhiều role và level; ví dụ chỉ minh họa, không phải bộ rubric hoàn chỉnh.
+**Luồng:** `must_have_skills → criteria + rubric → hỏi → inspect/evaluate → router → hỏi tiếp hoặc kết thúc`.
 
-## Đọc theo thứ tự
+## Đã làm
 
-1. [Thiết kế graph, state và luồng](graph.md).
-2. [Prompt cho evaluator và interviewer](prompts.md).
-3. [Cấu hình và transcript mẫu Java Developer junior](examples.json).
-4. [Nguồn nghiên cứu và giới hạn](references.md).
-5. [Kịch bản phỏng vấn Java Developer junior](example-java-junior-scenario.md).
+- Tạo một criterion cho mỗi must-have; nếu trống thì dùng `jd_skills`. Mỗi criterion có rubric mẫu 1–3, trạng thái và evidence.
+- `InterviewEngine` chọn nhánh `STEP_DOWN`, `PROBE`, `REDIRECT`, `NEXT_CRITERION` hoặc `END`. Mỗi nhánh hỏi lại được giới hạn một lần cho từng criterion; `max_questions` giới hạn toàn phiên.
+- Khi ứng viên nói rõ “I don't know” hoặc “Em không biết”, hỏi dễ hơn một lần, không gắn cờ né tránh. Bộ nhận diện chỉ bao phủ một số cách diễn đạt.
+- LLM đánh giá theo rubric; output sai hoặc thiếu trích dẫn thì để `uncertain`, không gán rating rubric.
 
-## Để trao đổi với teammate
+## Kiến giải: vì sao chọn cách này?
 
-- Graph là logic điều khiển; prompt là hướng dẫn cho node gọi LLM. Router đề xuất chạy bằng luật xác định, không giao quyết định chuyển nhánh cho prompt.
-- `next_stage` có nghĩa đóng stage và chuyển sang stage kế; không có nghĩa pass tuyển dụng. Điểm/rubric chỉ là bằng chứng hỗ trợ người đánh giá.
-- Cấu hình và các ví dụ là giả định để thảo luận, bao gồm giới hạn lượt, rubric và tên action; không phải các giá trị đã được nghiên cứu xác nhận.
-- Đây là workflow có cấu trúc một phần và thích ứng, không phải quy trình nguyên bản của một bài báo. Khác biệt về câu hỏi và số lượt có thể làm giảm tính so sánh; phải kiểm chứng trước khi triển khai thực tế.
-- Sơ đồ trong graph.md dùng ảnh SVG nền trắng; giữ file SVG cùng folder khi chia sẻ.
+FastAPI là lớp nhận request; [InterviewEngine](../backend/app/agents/graph.py) đã điều khiển từng lượt và lưu state, nên thêm router vào engine giúp nối được API hiện tại mà chưa cần thêm framework. Router là hàm riêng trong [interview_policy.py](../backend/app/agents/interview_policy.py), dễ điều chỉnh thứ tự nhánh. Rubric giúp chấm theo tiêu chí, nhưng mẫu hiện tại cần chuyên gia duyệt.
 
-## Đối chiếu hệ thống hiện có
+**Giới hạn:** Câu hỏi đang dùng template cố định, chưa cá nhân hóa theo CV/level. Graph và ví dụ stage trong tài liệu là thiết kế đề xuất, chưa phải hành vi đầy đủ của MVP. Điểm `s_interview` cũ vẫn đi vào API/fusion; khi chưa có điểm nó có thể là `0.0`. Chưa nên dùng đầu ra để tự động quyết định tuyển dụng; cần kiểm thử LLM, rubric và tích hợp trước.
 
-Workspace có `backend/app/agents/prompts.py`, `interviewer.py`, `evaluator.py` và `state.py`. Các file trong folder này **không thay đổi** code đó.
+## Tài liệu
 
-Prompt hiện tại dùng `INTERVIEWER_PROMPT`, `EVALUATOR_PROMPT`, `INSPECTOR_PROMPT`. Evaluator hiện yêu cầu bốn điểm 0–1 (`relevance`, `completeness`, `coherence`, `accuracy`); thiết kế mới đề xuất output theo criterion kèm evidence và do đó **không tương thích trực tiếp** với parser cũ. Interviewer hiện chưa nhận action, stage và criterion như hợp đồng mới. Cần adapter hoặc sửa các thành phần gọi prompt/parser khi triển khai; không tự suy ra ngưỡng pass từ các điểm cũ.
-
-Inspector hiện có xử lý nhiều loại flag. Tài liệu này không viết lại inspector hay giả định một câu trả lời lạc đề là gian lận; cần teammate quyết định cách kết nối sau khi xem đầy đủ luồng và policy hiện tại.
-
-## Các quyết định cần team chốt trước khi tích hợp
-
-- Định nghĩa `pass`: điều kiện hoàn thành stage hay quyết định tuyển dụng; ai có quyền ra quyết định cuối cùng.
-- Rubric, câu hỏi gốc, các câu probe/fallback được chuyên gia duyệt cho từng job và level.
-- Level taxonomy, ngôn ngữ phỏng vấn, ngân sách thời gian/lượt, và có áp dụng step-down với mọi role hay không.
-- Schema/adapter với evaluator cũ, cơ chế lưu state, xử lý transcript giọng nói và xử lý sự cố.
-- Chính sách lưu dữ liệu, người xem được transcript, kiểm tra chất lượng và review của con người.
+- [Graph đề xuất và nguồn nghiên cứu](graph.md) · [Prompt](prompts.md)
+- [Kịch bản Java junior](example-java-junior-scenario.md) · [JSON mẫu](examples.json) · [Tài liệu tham khảo](references.md)

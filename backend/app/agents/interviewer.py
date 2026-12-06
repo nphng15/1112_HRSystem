@@ -56,6 +56,20 @@ class InterviewerAgent:
         - Nếu câu trả lời trước bị flag evasion/injection -> hỏi lại/follow-up.
         - LLM available -> dùng INTERVIEWER_PROMPT; offline -> fallback.
         """
+        criteria = state.get("criteria") or []
+        if criteria:
+            skill = criteria[state.get("criterion_index", 0)]["skill"]
+            action = state.get("next_action", "INITIAL")
+            prompts = {
+                "INITIAL": f"How have you used {skill}, or how would you apply it in a project?",
+                "NEXT_CRITERION": f"How have you used {skill}, or how would you apply it in a project?",
+                "STEP_DOWN": f"What basic purpose does {skill} serve?",
+                "PROBE": f"Could you give a specific example of how you would use {skill}?",
+                "REDIRECT": f"Could you explain how {skill} relates to the question?",
+            }
+            # shortcut: fixed, job-related questions until a reviewed question bank exists.
+            return prompts.get(action, prompts["INITIAL"])
+
         transcript = state.get("transcript", [])
         asked_q = sum(1 for t in transcript if t.get("speaker") == "agent")
 

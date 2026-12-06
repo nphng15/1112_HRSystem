@@ -162,6 +162,34 @@ def test_screening_topk(client):
     assert r2.json()["results"][0]["matched_skills"]
 
 
+def test_interview_unknown_and_state_restore(client, monkeypatch):
+    from backend.app import main
+    monkeypatch.setattr(main._llm, "available", lambda: False)
+    job = client.post("/api/v1/jobs", json={
+        "title": "Junior Java Developer", "description": "Build services",
+        "required_skills": "Docker", "must_have_skills": "Java,SQL",
+    })
+    assert job.status_code == 201
+    resume = _mk_resume(client, job.json()["job_id"])
+    started = client.post("/api/v1/interview/start", json={
+        "candidate_id": resume["candidate_id"], "job_id": job.json()["job_id"],
+        "max_questions": 3, "seniority": "entry",
+    })
+    assert started.status_code == 201
+    session_id = started.json()["session_id"]
+    assert "Java" in started.json()["first_question"]
+    first = client.post(f"/api/v1/interview/{session_id}/answer", json={"text": "I don't know"})
+    assert first.status_code == 200
+    assert first.json()["flagged"] is False
+    assert first.json()["next_action"] == "STEP_DOWN"
+    main._ENGINES.pop(session_id)
+    second = client.post(f"/api/v1/interview/{session_id}/answer", json={"text": "Em không biết ạ"})
+    assert second.status_code == 200
+    assert second.json()["next_action"] == "NEXT_CRITERION"
+    assert "SQL" in second.json()["next_question"]
+    assert second.json()["criteria"][0]["rating"] is None
+
+
 def test_interview_full_flow_and_fusion(client):
     jid = _mk_job(client)
     res = _mk_resume(client, jid)
