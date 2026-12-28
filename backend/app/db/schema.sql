@@ -79,6 +79,8 @@ CREATE TABLE IF NOT EXISTS screening_results (
     s_cv_final      REAL,                            -- diem chinh thuc dung cho fusion
     matched_skills  TEXT,                            -- JSON: [{cv_skill, jd_skill, similarity}]
     rank            INTEGER,
+    ranker_name     TEXT NOT NULL DEFAULT 'greedy',  -- greedy | neural | fsegnn-pjf
+    model_version   TEXT,
     created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_screening_job   ON screening_results(job_id, rank);
@@ -119,6 +121,21 @@ CREATE TABLE IF NOT EXISTS transcripts (
     UNIQUE (session_id, turn_index, speaker)
 );
 CREATE INDEX IF NOT EXISTS idx_transcripts_session ON transcripts(session_id, turn_index);
+
+-- ---------------------------------------------------------------------------
+-- audio_recordings: luu ban ghi am voice raw gan voi tung luot transcript
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS audio_recordings (
+    audio_id         TEXT PRIMARY KEY,               -- uuid
+    session_id       TEXT NOT NULL REFERENCES interview_sessions(session_id) ON DELETE CASCADE,
+    transcript_id    TEXT NOT NULL UNIQUE REFERENCES transcripts(transcript_id) ON DELETE CASCADE,
+    mime_type        TEXT NOT NULL DEFAULT 'audio/webm',
+    audio_blob       BLOB NOT NULL,
+    size_bytes       INTEGER NOT NULL,
+    duration_ms      INTEGER,
+    created_at       TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_audio_session ON audio_recordings(session_id);
 
 -- ---------------------------------------------------------------------------
 -- evaluations: cham diem cua Evaluator Agent (4 tieu chi) — per-turn + session agg

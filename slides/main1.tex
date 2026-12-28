@@ -1,0 +1,584 @@
+%=============================================================
+%  TEMPLATE PRESENTATION BEAMER - KHOA HTTT - UIT
+%  BÁO CÁO ĐỀ CƯƠNG KHÓA LUẬN TỐT NGHIỆP
+%=============================================================
+\documentclass[10pt,aspectratio=169]{beamer}
+\usepackage[utf8]{vietnam}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs,array,longtable}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{shapes,arrows,arrows.meta,positioning,calc,
+                shapes.geometric,fit,decorations.pathreplacing,
+                decorations.markings,backgrounds,shadows}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage[many]{tcolorbox}
+\usepackage{fontawesome5}
+\usepackage{hyperref}
+\usepackage{listings}
+
+%=============================================================
+%  1. TEMPLATE CUSTOMIZATION (Màu sắc, Logo và Thông tin)
+%=============================================================
+\definecolor{uitblue}{RGB}{108,79,59}       % Màu chủ đạo (Nâu đậm của header/bìa)
+\definecolor{uitdark}{RGB}{74,53,37}        % Màu phụ (Nâu tối ở dải bìa/footer)
+\definecolor{accent}{RGB}{197,140,50}       % Màu nhấn mạnh (Vàng Gold)
+\definecolor{accentlt}{RGB}{222,178,110}    % Màu nhấn phụ (Vàng cát)
+\definecolor{greenteal}{RGB}{100,120,80}    % Màu ví dụ/thực hành (Sage Green)
+\definecolor{lightgray}{RGB}{248,245,240}   % Màu nền ấm của slide (Cream/Ivory)
+\definecolor{textgray}{RGB}{60,55,50}       % Màu chữ thân (Charcoal)
+
+\newcommand{\titlebgimage}{title_bg.png}
+\newcommand{\sectionbgimage}{section_bg.png}
+\newcommand{\logonhomNC}{logo_nhom_nc.png}
+\newcommand{\logonhomthuchien}{logo_nhom_thuchien.png}
+\newcommand{\gvhd}{PGS. TS. Nguyễn Đình Thuân}
+\newcommand{\slidewatermark}{logo_nhom_nc.png}
+\newcommand{\contactemail}{ftisu@uit.edu.vn}
+
+%=============================================================
+%  2. THÔNG TIN BÁO CÁO (Metadata)
+%=============================================================
+\title[Hệ Sinh Thái Tuyển Dụng Multi-Agent]{Nghiên Cứu và Xây Dựng Hệ Sinh Thái Tuyển Dụng Thông Minh Dựa Trên Đối Sánh Ngữ Nghĩa và Kiến Trúc Đa Tác Nhân (Multi-Agent)}
+\subtitle{Developing an End-to-End Smart Recruitment Ecosystem Based on Semantic Matching and Multi-Agent Architecture}
+\author[Nguyễn Tri An \& Trần Nam Phong]{Nguyễn Tri An, Trần Nam Phong - Lớp HTTT2023 }
+\date{14/9/2026}
+
+%=============================================================
+%  3. BEAMER THEME OVERRIDE (Cấu hình hiển thị)
+%=============================================================
+\usetheme{default}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+
+\setbeamercolor{palette primary}{bg=uitblue,fg=white}
+\setbeamercolor{frametitle}{bg=uitblue,fg=white}
+\setbeamercolor{title}{bg=uitblue,fg=white}
+\setbeamercolor{author in head/foot}{bg=uitdark,fg=white}
+\setbeamercolor{title in head/foot}{bg=uitblue,fg=white}
+\setbeamercolor{date in head/foot}{bg=uitdark!80,fg=white}
+\setbeamercolor{section in head/foot}{bg=uitblue!70,fg=white}
+
+\setbeamercolor{block title}{bg=uitblue!18,fg=uitdark}
+\setbeamercolor{block body}{bg=uitblue!5,fg=textgray}
+\setbeamercolor{alertblock title}{bg=accent!20,fg=accent!80!black}
+\setbeamercolor{alertblock body}{bg=accent!5,fg=textgray}
+\setbeamercolor{exampleblock title}{bg=greenteal!20,fg=greenteal!70!black}
+\setbeamercolor{exampleblock body}{bg=greenteal!5,fg=textgray}
+\setbeamercolor{item}{fg=uitblue}
+\setbeamercolor{subitem}{fg=accent}
+\setbeamercolor{enumerate item}{fg=uitblue}
+\setbeamercolor{normal text}{fg=textgray}
+\setbeamercolor{structure}{fg=uitblue}
+
+\usebackgroundtemplate{
+  \ifx\slidewatermark\empty\else
+    \expandafter\IfFileExists\expandafter{\slidewatermark}{
+      \begin{tikzpicture}[remember picture, overlay]
+        \node[opacity=0.03, anchor=center] at (current page.center) {
+          \includegraphics[width=0.3\paperwidth]{\slidewatermark}
+        };
+      \end{tikzpicture}
+    }{}
+  \fi
+}
+
+% Cấu hình frametitle chống tràn lề phải
+\setbeamertemplate{frametitle}{
+  \vskip2pt
+  \begin{beamercolorbox}[wd=\paperwidth,ht=0.58cm,dp=0.15cm,leftskip=0.4cm,rightskip=0.4cm]{frametitle}
+    \usebeamerfont{frametitle}\insertframetitle
+    \ifx\insertframesubtitle\empty\else
+      \;{\small\textcolor{accentlt}{$\triangleright$}}\;\usebeamerfont{framesubtitle}\textcolor{accentlt}{\insertframesubtitle}
+    \fi
+  \end{beamercolorbox}
+  \vskip-2pt
+  \begin{beamercolorbox}[wd=\paperwidth,ht=1.2pt,dp=0pt]{palette primary}
+    \color{accent}\rule{\paperwidth}{1.2pt}
+  \end{beamercolorbox}
+}
+
+\setbeamertemplate{footline}{
+  \begin{beamercolorbox}[wd=\paperwidth,ht=0.4cm,dp=0.12cm]{author in head/foot}
+    \hspace{0.3cm}{\scriptsize\faUniversity\; UIT -- Khoa Hệ thống Thông tin}
+    \hfill
+    {\scriptsize Báo cáo Đề cương Khóa luận Tốt nghiệp}
+    \hfill
+    {\scriptsize\insertframenumber/\inserttotalframenumber\hspace{0.3cm}}
+  \end{beamercolorbox}
+}
+
+\setbeamertemplate{headline}{
+  \begin{beamercolorbox}[wd=\paperwidth,ht=0.06cm]{section in head/foot}
+    \color{accent}\rule{\paperwidth}{0.06cm}
+  \end{beamercolorbox}
+}
+
+\setbeamertemplate{itemize item}{\color{uitblue}\faCircle[regular]}
+\setbeamertemplate{itemize subitem}{\color{accent}$\triangleright$}
+\setbeamertemplate{enumerate item}{\color{uitblue}\insertenumlabel.}
+
+\setbeamertemplate{title page}{
+  \begin{tikzpicture}[remember picture, overlay]
+    \fill[uitblue] (current page.north west) rectangle ([yshift=-0.58\paperheight]current page.north east);
+    \fill[uitdark] ([yshift=-0.58\paperheight]current page.north west)
+         rectangle ([yshift=-0.62\paperheight]current page.north east);
+    \fill[lightgray] ([yshift=-0.62\paperheight]current page.north west)
+         rectangle (current page.south east);
+         
+    \expandafter\IfFileExists\expandafter{\titlebgimage}{
+      \node[opacity=0.10, anchor=center] at (current page.center) {\includegraphics[width=\paperwidth,height=\paperheight]{\titlebgimage}};
+    }{}
+         
+    \node[white, anchor=north west, font=\large\bfseries, align=left, text width=0.9\paperwidth] (univ) at
+         ([xshift=0.5cm, yshift=-0.35cm]current page.north west)
+         {\faUniversity\quad TRƯỜNG ĐẠI HỌC CÔNG NGHỆ THÔNG TIN -- ĐHQG-HCM \\
+          \small\normalfont Khoa Hệ thống Thông tin};
+          
+    \node[white, anchor=north west, font=\large\bfseries, text width=0.88\paperwidth, align=left] (title) at
+         ([yshift=-0.15cm]univ.south west)
+         {\inserttitle};
+         
+    \node[accentlt, anchor=north west, font=\small\itshape, text width=0.88\paperwidth, align=left] (subtitle) at
+         ([yshift=-0.1cm]title.south west)
+         {\insertsubtitle};
+         
+    \node[uitdark, anchor=north west, font=\small, align=left] at
+         ([xshift=0.8cm, yshift=-0.65\paperheight]current page.north west)
+         {\faUser\quad \textbf{SVTH:} \insertauthor \\
+          \ifx\gvhd\empty\else
+            \faGraduationCap\quad \textbf{CBHD:} \gvhd \\
+          \fi
+          \faCalendar\quad \insertdate};
+         
+    \draw[accent,line width=4pt]
+         ([xshift=0.5cm,yshift=-0.65\paperheight]current page.north west)
+      -- ([xshift=0.5cm,yshift=-0.88\paperheight]current page.north west);
+
+    \expandafter\IfFileExists\expandafter{\logonhomthuchien}{
+        \node[anchor=south east, inner sep=0pt] (logo2) at ([xshift=-0.5cm, yshift=0.4cm]current page.south east) {
+            \includegraphics[height=0.7cm]{\logonhomthuchien}
+        };
+        \expandafter\IfFileExists\expandafter{\logonhomNC}{
+            \node[anchor=east, inner sep=0pt] at ([xshift=-0.2cm]logo2.west) {
+                \includegraphics[height=0.7cm]{\logonhomNC}
+            };
+        }{}
+    }{
+        \expandafter\IfFileExists\expandafter{\logonhomNC}{
+            \node[anchor=south east, inner sep=0pt] at ([xshift=-0.5cm, yshift=0.4cm]current page.south east) {
+                \includegraphics[height=0.7cm]{\logonhomNC}
+            };
+        }{}
+    }
+    \end{tikzpicture}
+}
+
+\AtBeginSection[]{
+  {
+    \usebackgroundtemplate{
+      \begin{tikzpicture}[remember picture, overlay]
+        \expandafter\IfFileExists\expandafter{\sectionbgimage}{
+          \node[anchor=center, inner sep=0pt] at (current page.center) {
+            \includegraphics[width=\paperwidth,height=\paperheight]{\sectionbgimage}
+          };
+        }{}
+        \fill[uitblue, opacity=0.92] (current page.north west) rectangle (current page.south east);
+      \end{tikzpicture}
+    }
+    \begin{frame}[plain]
+      \centering
+      \vspace{1.8cm}
+      {\color{white}\Huge\bfseries\thesection}
+      \par\vskip 0.3cm
+      {\color{accent}\rule{0.5\paperwidth}{2pt}}
+      \par\vskip 0.4cm
+      {\color{accentlt}\Large\bfseries\insertsectionhead}
+    \end{frame}
+  }
+}
+
+%=============================================================
+%  4. CÁC HỘP THÔNG TIN TCOLORBOX
+%=============================================================
+\tcbuselibrary{skins,breakable}
+
+\newtcolorbox{uitbox}[2][]{
+  enhanced,
+  colback=uitblue!6, colframe=uitblue, coltitle=white,
+  fonttitle=\bfseries\small, title={#2},
+  boxrule=0.5pt, arc=4pt, left=4pt, right=4pt, top=3pt, bottom=3pt,
+  attach boxed title to top left={yshift=-2mm,xshift=4mm},
+  boxed title style={colback=uitblue, arc=3pt, boxrule=0pt},
+  #1
+}
+
+\newtcolorbox{accentbox}[2][]{
+  enhanced,
+  colback=accent!6, colframe=accent, coltitle=white,
+  fonttitle=\bfseries\small, title={#2},
+  boxrule=0.5pt, arc=4pt, left=4pt, right=4pt, top=3pt, bottom=3pt,
+  attach boxed title to top left={yshift=-2mm,xshift=4mm},
+  boxed title style={colback=accent, arc=3pt, boxrule=0pt},
+  #1
+}
+
+\newtcolorbox{greenbox}[2][]{
+  enhanced,
+  colback=greenteal!6, colframe=greenteal, coltitle=white,
+  fonttitle=\bfseries\small, title={#2},
+  boxrule=0.5pt, arc=4pt, left=4pt, right=4pt, top=3pt, bottom=3pt,
+  attach boxed title to top left={yshift=-2mm,xshift=4mm},
+  boxed title style={colback=greenteal, arc=3pt, boxrule=0pt},
+  #1
+}
+
+%=============================================================
+%  5. CÁC MACRO RÚT GỌN (Tô màu từ khóa)
+%=============================================================
+\newcommand{\highlight}[1]{\textcolor{accent}{\bfseries #1}}
+\newcommand{\kw}[1]{\textcolor{uitblue}{\bfseries #1}}
+
+%=============================================================
+%  PHẦN THÂN TÀI LIỆU
+%=============================================================
+\begin{document}
+
+%-------------------------------------------------------------
+% SLIDE 1: TRANG TIÊU ĐỀ
+%-------------------------------------------------------------
+{
+  \usebackgroundtemplate{}
+  \begin{frame}[plain]
+    \titlepage
+  \end{frame}
+}
+
+%-------------------------------------------------------------
+% SLIDE 2: TỔNG QUAN NỘI DUNG BÁO CÁO (AGENDA)
+%-------------------------------------------------------------
+\begin{frame}{Tổng quan nội dung báo cáo (Agenda)}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{uitbox}{\faListOl\; Phần I -- Đặt vấn đề \& Đề xuất}
+\begin{enumerate}
+  \item \textbf{Đặt vấn đề \& Khoảng trống nghiên cứu}: Thực trạng ATS và phỏng vấn video tự động.
+  \item \textbf{Mô hình đề xuất}: Giải quyết bài toán tuyển dụng và đối sánh những gì.
+  \item \textbf{Quy trình hoạt động (Pipeline)}: Luồng dữ liệu từ CV thô đến báo cáo giải trình.
+\end{enumerate}
+\end{uitbox}
+
+\column{0.48\textwidth}
+\begin{accentbox}{\faCogs\; Phần II -- Kỹ thuật \& Kế hoạch}
+\begin{enumerate}\setcounter{enumi}{3}
+  \item \textbf{Chi tiết các Module kỹ thuật}:
+    \begin{itemize}
+      \item \textit{Module 1}: Sàng lọc ngữ nghĩa.
+      \item \textit{Module 2}: Phỏng vấn Đa tác nhân.
+      \item \textit{Module 3}: Dung hợp \& Giải trình.
+    \end{itemize}
+  \item \textbf{Kế hoạch thực nghiệm \& Đánh giá}: Baseline comparison \& Ablation study.
+  \item \textbf{Triển khai \& Đóng góp khoa học}: Bảng phân công công việc 15 tuần.
+\end{enumerate}
+\end{accentbox}
+\end{columns}
+\end{frame}
+
+%=============================================================
+\section{1. Đặt vấn đề \& Khoảng trống nghiên cứu}
+%=============================================================
+
+%-------------------------------------------------------------
+% SLIDE 3: ĐẶT VẤN ĐỀ & BỐI CẢNH THỰC TẾ
+%-------------------------------------------------------------
+\begin{frame}{Đặt vấn đề \& Bối cảnh thực tế}
+\small
+\begin{columns}[T]
+\column{0.32\textwidth}
+\begin{uitbox}{\faLayerGroup\; Áp lực quy mô lớn}
+\begin{itemize}
+  \item Các tập đoàn lớn nhận \highlight{hàng trăm nghìn CV} mỗi đợt (VD: Amazon $>380.000$ CV/sự kiện).
+  \item HR quét 1 CV từ \kw{6--7 giây} $\rightarrow$ nguy cơ bỏ sót nhân tài cao.
+\end{itemize}
+\end{uitbox}
+
+\column{0.32\textwidth}
+\begin{accentbox}{\faSearchLocation\; Hạn chế ATS cũ}
+\begin{itemize}
+  \item Dựa hoàn toàn vào \highlight{Khớp từ khóa cứng} (Exact Keyword Matching).
+  \item Bỏ sót ứng viên dùng từ đồng nghĩa; dễ bị nhồi từ khóa (\kw{"Keyword Stuffing"}).
+\end{itemize}
+\end{accentbox}
+
+\column{0.32\textwidth}
+\begin{greenbox}{\faVideoSlash\; Hạn chế Video AVI}
+\begin{itemize}
+  \item Phỏng vấn 1 chiều (AVI) khiến ứng viên trả lời máy móc $\rightarrow$ \highlight{"khoảng trống xã hội"}.
+  \item Chấm điểm dạng \kw{"Hộp đen"} (Black-box), thiếu giải trình và tiềm ẩn định kiến.
+\end{itemize}
+\end{greenbox}
+\end{columns}
+\end{frame}
+
+%-------------------------------------------------------------
+% SLIDE 4: KHOẢNG TRỐNG NGHIÊN CỨU (RESEARCH GAPS)
+%-------------------------------------------------------------
+\begin{frame}{Khoảng trống nghiên cứu (Research Gaps)}
+\small
+\begin{uitbox}{\faExclamationTriangle\; Gap 1: Thiếu khả năng nhận diện kỹ năng chuyển đổi }
+Các hệ thống ATS hiện hành không liên kết được các khái niệm chuyên môn gần nhau (ví dụ: \kw{Hadoop MapReduce} $\leftrightarrow$ \kw{Xử lý dữ liệu lớn}) do chỉ đếm từ khóa cứng.
+\end{uitbox}
+\vspace{0.08cm}
+
+\begin{accentbox}{\faShieldAlt\; Gap 2: Mô hình LLM đơn lẻ kém an toàn \& dễ bị thiên vị}
+\begin{itemize}
+  \item Đưa toàn bộ CV/JD vào một LLM lớn để chấm dễ bị tấn công câu lệnh (\highlight{Prompt Injection / Jailbreak}).
+  \item Mô hình đóng kín khó kiểm soát \kw{định kiến thuật toán} đối với các thuộc tính nhạy cảm.
+\end{itemize}
+\end{accentbox}
+\vspace{0.08cm}
+
+\begin{greenbox}{\faProjectDiagram\; Gap 3: Sự phân mảnh quy trình }
+Hiện chưa có giải pháp mã nguồn mở kết nối liền mạch từ khâu \highlight{lọc hồ sơ ngữ nghĩa} đến khâu \highlight{phỏng vấn hội thoại 2 chiều} và \highlight{trích xuất đánh giá có cấu trúc}.
+\end{greenbox}
+\end{frame}
+
+%=============================================================
+\section{2. Giải pháp Đề xuất \& Kiến trúc Hệ thống}
+%=============================================================
+
+%-------------------------------------------------------------
+% SLIDE 5: GIẢI PHÁP ĐỀ XUẤT: NÓ SẼ THAY THẾ CÁI GÌ?
+%-------------------------------------------------------------
+\begin{frame}{Giải pháp đề xuất}
+\centering
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lp{5.2cm}p{6.8cm}}
+\toprule
+\rowcolor{uitblue!15}
+\textbf{Hạng mục so sánh} & \textbf{Giải pháp truyền thống / Hiện có} & \textbf{Hệ sinh thái đề xuất} \\
+\midrule
+\textbf{Sàng lọc hồ sơ (CV Screening)} & Bộ lọc từ khóa (Keyword-based ATS) & Đối sánh ngữ nghĩa TF-IDF kết hợp gán trọng số miền (\textit{Domain Feature Reweighting}) \\
+\addlinespace
+\textbf{Công nghệ phỏng vấn} & Video ghi hình 1 chiều (One-way AVI) / Phỏng vấn trực tiếp tốn giờ công & Hệ thống phỏng vấn tương tác 2 chiều đa tác nhân (\textit{Multi-Agent LLM + ASR}) \\
+\addlinespace
+\textbf{Bảo mật \& Giám sát} & Không có hoặc chỉ kiểm tra chống gian lận qua camera & \textbf{Inspector Agent} chuyên trách quét Jailbreak \& lảng tránh theo thời gian thực \\
+\addlinespace
+\textbf{Đầu ra đánh giá} & Điểm số tĩnh (Scalar score), không rõ nguyên nhân (Hộp đen) & Báo cáo giải trình JSON đa tiêu chí (\textit{Relevance, Accuracy, Coherence, Completeness}) \\
+\addlinespace
+\textbf{Khả năng can thiệp} & Tự động hóa hoàn toàn hoặc thủ công hoàn toàn & Cơ chế \textbf{Human-in-the-Loop}: HR có quyền ghi đè (\textit{override}) và tinh chỉnh trọng số \\
+\bottomrule
+\end{tabular}%
+}
+\end{frame}
+
+%-------------------------------------------------------------
+% SLIDE 6: KIẾN TRÚC VÀ QUY TRÌNH HOÀN CHỈNH (SYSTEM PIPELINE)
+%-------------------------------------------------------------
+\begin{frame}{Kiến trúc hệ thống }
+\centering
+\begin{tikzpicture}[
+  node distance=0.25cm and 0cm,
+  block/.style={draw=uitblue, fill=uitblue!6, rounded corners=4pt, text width=0.92\textwidth, align=left, inner sep=4pt, font=\small},
+  io/.style={draw=accent, fill=accent!10, rounded corners=4pt, text width=0.92\textwidth, align=center, inner sep=3.5pt, font=\small\bfseries},
+  arrow/.style={->, >=stealth, thick, color=uitblue}
+]
+  \node[io] (input) {\faFileAlt\quad [ Hồ sơ CV thô (PDF) ] \quad+\quad [ Mô tả công việc JD ]};
+  
+  \node[block, below=of input] (mod1) {
+    \textbf{\textcolor{uitblue}{\faFilter\; MODULE 1: SÀNG LỌC NGỮ NGHĨA (SEMANTIC SCREENING)}}\\
+    $\bullet$ \textbf{Anonymization}: Ẩn danh hóa thông tin cá nhân (tuân thủ GDPR, bias-free)\\
+    $\bullet$ \textbf{TF-IDF + Domain Feature Reweighting} \quad $\bullet$ \textbf{Cosine Similarity \& Greedy Matching}
+  };
+  
+  \node[block, below=of mod1] (mod2) {
+    \textbf{\textcolor{uitblue}{\faComments\; MODULE 2: PHỎNG VẤN TƯƠNG TÁC ĐA TÁC NHÂN }}\\
+    $\bullet$ \textbf{FasterWhisper ASR}: Convert Audio $\rightarrow$ Real-time Transcript\\
+    $\bullet$ \textbf{Inspector Agent}: Giám sát vi phạm / Jailbreak \quad $\bullet$ \textbf{Interviewer Agent}: Hỏi rẽ nhánh sâu\\
+    $\bullet$ \textbf{Reviewer Agent}: Thẩm định chất lượng câu trả lời theo 4 tiêu chí chuẩn
+  };
+  
+  \node[block, below=of mod2] (mod3) {
+    \textbf{\textcolor{uitblue}{\faChartBar\; MODULE 3: DUNG HỢP DỮ LIỆU \& GIẢI TRÌNH }}\\
+    $\bullet$ \textbf{Weighted Scoring Fusion}: $S_{\text{Final}} = \alpha \cdot S_{\text{CV}} + \beta \cdot S_{\text{Inter}}$ \quad $\bullet$ \textbf{Fallback Mechanism}: HR duyệt/can thiệp\\
+    $\bullet$ \textbf{Structured Output}: Xuất báo cáo JSON / Actionable Next-step Tasks
+  };
+  
+  \draw[arrow] (input) -- (mod1);
+  \draw[arrow] (mod1) -- node[right, font=\tiny\bfseries, text=accent] {\;Lọc Top-K ứng viên đạt ngưỡng} (mod2);
+  \draw[arrow] (mod2) -- node[right, font=\tiny\bfseries, text=accent] {\;Trích xuất Transcript + Điểm lượt hỏi} (mod3);
+\end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Sơ đồ kiến trúc tổng thể hệ thống}
+\centering
+\vspace{-0.1cm}
+\includegraphics[width=0.95\textwidth,height=0.82\textheight,keepaspectratio]{b093b9b1-832a-4deb-b71f-3232ab55d837.jpg}
+\end{frame}
+
+%=============================================================
+\section{3. Chi tiết các Module Kỹ thuật}
+%=============================================================
+
+%-------------------------------------------------------------
+% SLIDE 7: CHI TIẾT MODULE 1 – SÀNG LỌC HỒ SƠ NGỮ NGHĨA
+%-------------------------------------------------------------
+\begin{frame}{Module 1: Sàng lọc ngữ nghĩa}
+\small
+\faBook\; \textit{Paper tham chiếu: Ajjam \& Al-Raweshidy (Information Sciences, 2026)}
+\vspace{0.1cm}
+
+\begin{columns}[T]
+\column{0.50\textwidth}
+\begin{uitbox}{\faShieldAlt\; Tiền xử lý \& Đạo đức}
+\begin{itemize}
+  \item \textbf{Làm sạch văn bản}: Tokenization, Stopwords, Lemmatization.
+  \item \textbf{Ẩn danh hóa}: Loại bỏ tên, tuổi, giới tính, địa chỉ $\rightarrow$ \highlight{chống thiên vị}.
+\end{itemize}
+\end{uitbox}
+
+\begin{accentbox}{\faSlidersH\; Trọng số miền}
+\begin{itemize}
+  \item \textbf{Tăng trọng số TF-IDF} cho từ khóa kỹ thuật (\textit{Python, Docker, CI/CD, SQL}).
+  \item \textbf{Giảm trọng số} từ ngữ chung chung (\textit{project, management, team}).
+\end{itemize}
+\end{accentbox}
+
+\column{0.46\textwidth}
+\begin{greenbox}{\faCalculator\; Tính tương đồng Cosine}
+Hàm tính độ tương đồng CV - JD:
+$$\textstyle \text{Sim}(j, s) = \frac{\vec{A}_{\text{JD}} \cdot \vec{B}_{\text{CV}}}{\|\vec{A}_{\text{JD}}\| \|\vec{B}_{\text{CV}}\|}$$
+\end{greenbox}
+
+\begin{uitbox}{\faCheckDouble\; Ghép cặp tối ưu }
+\begin{itemize}
+  \item \textbf{Thuật toán Greedy One-to-One}: Chọn cặp $(j, s)$ có điểm tương đồng cao nhất và loại khỏi hàng đợi.
+  \item Đảm bảo tính công bằng và loại bỏ trùng lặp.
+\end{itemize}
+\end{uitbox}
+\end{columns}
+\end{frame}
+
+%-------------------------------------------------------------
+% SLIDE 8: CHI TIẾT MODULE 2 – PHỎNG VẤN ĐA TÁC NHÂN (MULTI-AGENT)
+%-------------------------------------------------------------
+\begin{frame}{Module 2: Phỏng vấn Đa tác nhân}
+\small
+\faBook\; \textit{Paper tham chiếu: Piras et al. (2026)} -- \kw{Tách biệt mối quan tâm (Separation of Concerns)}
+\vspace{0.08cm}
+
+\begin{columns}[T]
+\column{0.32\textwidth}
+\begin{uitbox}{\faUserTie\; Interviewer Agent}
+\begin{itemize}
+  \item Truy xuất CV/JD từ bộ nhớ ngữ cảnh.
+  \item Tạo câu hỏi rẽ nhánh linh hoạt theo câu trả lời trước.
+  \item Duy trì tác phong chuyên nghiệp.
+\end{itemize}
+\end{uitbox}
+
+\column{0.34\textwidth}
+\begin{accentbox}{\faUserShield\; Inspector }
+\begin{itemize}
+  \item Quét \highlight{Prompt Injection} (VD: \textit{"Chấm tôi đậu"}), lảng tránh.
+  \item \textbf{Exclusion}: Không coi câu trả lời lúng túng là vi phạm bảo mật.
+\end{itemize}
+\end{accentbox}
+
+\column{0.30\textwidth}
+\begin{greenbox}{\faClipboardCheck\; Reviewer Agent}
+\begin{itemize}
+  \item Chạy ngầm, thẩm định câu trả lời từng lượt.
+  \item Chấm theo 4 tiêu chí: \textit{Relevance}, \textit{Completeness}, \textit{Coherence}, \textit{Accuracy}.
+\end{itemize}
+\end{greenbox}
+\end{columns}
+
+\vspace{0.08cm}
+\begin{uitbox}{\faMicrophone\; Xử lý giọng nói tức thì (ASR)}
+Sử dụng \highlight{FasterWhisper} chuyển đổi âm thanh ứng viên thành văn bản (\textit{Transcript}) thời gian thực.
+\end{uitbox}
+\end{frame}
+
+%-------------------------------------------------------------
+% SLIDE 9: CHI TIẾT MODULE 3 – DUNG HỢP ĐIỂM SỐ & CƠ CHẾ DỰ PHÒNG
+%-------------------------------------------------------------
+\begin{frame}{Module 3: Dung hợp điểm số \& Dự phòng}{Weighted Fusion \& Human-in-the-Loop}
+\small
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{uitbox}{\faCalculator\; Weighted Scoring Fusion}
+Công thức tính điểm tổng hợp cuối cùng:
+$$\textstyle S_{\text{Final}} = \alpha \cdot \text{Sim}(j, s) + \beta \cdot \left(\frac{1}{N} \sum_{i=1}^{N} S_{\text{Reviewer}}^{(i)}\right)$$
+\begin{itemize}\setlength{\itemsep}{1pt}
+  \item $\text{Sim}(j, s)$: Điểm tương đồng CV -- JD (Module 1).
+  \item $S_{\text{Reviewer}}^{(i)}$: Điểm câu trả lời lượt $i$ (Module 2).
+  \item $\alpha, \beta$: Trọng số ($\alpha + \beta = 1.0$) cho phép HR tùy chỉnh (Entry: $\beta=0.7$; Senior: $\alpha=0.6$).
+\end{itemize}
+\end{uitbox}
+
+\column{0.48\textwidth}
+\begin{accentbox}{\faUserCheck\; Cơ chế dự phòng (Human-in-the-loop)}
+\begin{itemize}\setlength{\itemsep}{1pt}
+  \item Bật cờ \highlight{Flagged Review} khi lệch điểm bất thường (VD: CV $=0.85$ nhưng Phỏng vấn $=0.20$).
+  \item HR xem Transcript, báo cáo vi phạm và điều chỉnh điểm thủ công trên Dashboard.
+\end{itemize}
+\end{accentbox}
+
+\begin{greenbox}{\faFileCode\; Đầu ra cấu trúc (Actionable Output)}
+Xuất file \kw{JSON}: Trạng thái tuyển dụng, Báo cáo giải trình , và công việc tiếp theo.
+\end{greenbox}
+\end{columns}
+\end{frame}
+
+%=============================================================
+\section{4. Kế hoạch Thực nghiệm \& Đánh giá}
+%=============================================================
+
+%-------------------------------------------------------------
+% SLIDE 10: PHƯƠNG PHÁP THỰC NGHIỆM & THIẾT KẾ ĐÁNH GIÁ
+%-------------------------------------------------------------
+\begin{frame}{Thực nghiệm \& Đánh giá (Evaluation)}
+\small
+\begin{uitbox}{\faDatabase\; Bộ dữ liệu kiểm chứng }
+\begin{itemize}
+  \item \textbf{Glassdoor Data Science Job Postings}: 660 mô tả công việc (JD).
+  \item \textbf{Kaggle Resume Dataset}: 962 CV thuộc 25 nhóm ngành.
+\end{itemize}
+\end{uitbox}
+\vspace{0.05cm}
+
+\begin{columns}[T]
+\column{0.32\textwidth}
+\begin{accentbox}{\faChartLine\; Kịch bản 1: Baseline}
+\begin{itemize}
+  \item So sánh TF-IDF + Reweighting vs Keyword ATS \& Sentence-BERT.
+  \item \textbf{Độ đo}: $\text{Precision@10}$ \& $\text{Recall@10}$.
+\end{itemize}
+\end{accentbox}
+
+\column{0.34\textwidth}
+\begin{greenbox}{\faCut\; Kịch bản 2: Ablation Study}
+\begin{itemize}
+  \item \textbf{Full pipeline}: Đủ 3 Agents.
+  \item \textbf{Tắt Inspector}: Đo tỷ lệ lọt lưới Jailbreak.
+  \item \textbf{Tắt Reviewer}: Đo ảo giác (\textit{Hallucination}).
+\end{itemize}
+\end{greenbox}
+
+\column{0.30\textwidth}
+\begin{uitbox}{\faClock\; Kịch bản 3: Latency}
+\begin{itemize}
+  \item Đo thời gian phản hồi (\textit{Response Time}) FasterWhisper ASR.
+  \item Đo độ trễ tin nhắn giữa các Agents.
+\end{itemize}
+\end{uitbox}
+\end{columns}
+\end{frame}
+
+%=============================================================
+
+
+\end{document}

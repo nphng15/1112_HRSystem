@@ -10,6 +10,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 import pandas as pd
@@ -20,6 +21,8 @@ from backend.app.parser.pii_remover import PIIRemover
 from backend.app.parser.text_cleaner import TextCleaner
 from backend.app.rag.embedder import Embedder
 from backend.app.rag.greedy_matching import GreedyMatcher
+from backend.app.rag.neural_ranker import NeuralRanker
+from backend.app.rag.fsegnn_pjf_ranker import FSEGNNPJFRanker
 from backend.app.rag.baseline_matching import TFIDFBaselineMatcher
 from backend.app.rag.keyword_baseline import KeywordBaselineMatcher
 from backend.app.rag.fusion import (
@@ -44,10 +47,42 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+_VALID_RANKERS = ("greedy", "neural", "fsegnn-pjf")
+_DEFAULT_NEURAL_CE_PATH = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "models", "ce_doan_seed13")
+)
+_DEFAULT_FSEGNN_MODEL_PATH = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "fsegnn_pjf", "fsegnn_pjf.pt")
+)
+
+
+def _resolve_default_neural_path() -> Optional[str]:
+    env_path = os.environ.get("NEURAL_CE_PATH")
+    if env_path:
+        return env_path
+    if os.path.isdir(_DEFAULT_NEURAL_CE_PATH):
+        return _DEFAULT_NEURAL_CE_PATH
+    return None
+
+
+def _resolve_default_fsegnn_path() -> str:
+    env_path = os.environ.get("FSEGNN_PJF_MODEL_PATH")
+    if env_path:
+        return env_path
+    if os.path.isfile(_DEFAULT_FSEGNN_MODEL_PATH):
+        return _DEFAULT_FSEGNN_MODEL_PATH
+    return "fsegnn_pjf/fsegnn_pjf.pt"
+
+
+_env_ranker = os.environ.get("HR_RANKER", "greedy").strip().lower()
+_ACTIVE_RANKER: str = _env_ranker if _env_ranker in _VALID_RANKERS else "greedy"
+
 _pii = PIIRemover()
 _cleaner = TextCleaner()
 _embedder = Embedder()
 _greedy = GreedyMatcher(embedder=_embedder)
+_neural = NeuralRanker(ce_path=_resolve_default_neural_path())   # nạp mô hình lười, ở lần xếp hạng đầu tiên
+_fsegnn_pjf = FSEGNNPJFRanker(model_path=_resolve_default_fsegnn_path())  # checkpoint nạp ở lần xếp hạng đầu tiên
 _tfidf = TFIDFBaselineMatcher()
 _keyword = KeywordBaselineMatcher()
 _llm = LLM()
@@ -68,7 +103,9 @@ class JobIn(BaseModel):
 
 class ScreeningRunIn(BaseModel):
     top_k: int = Field(default=10, ge=1, le=100)
-    use_baselines: bool = True     
+    use_baselines: bool = True
+    # "greedy" | "neural" | "fsegnn-pjf". None -> HR_RANKER, mặc định "greedy".
+    ranker: Optional[str] = None
 
 
 class InterviewStartIn(BaseModel):
@@ -112,10 +149,100 @@ def health():
     return {
         "ok": True,
         "embedder": _embedder.backend,
+        "ranker": _ACTIVE_RANKER,
         "llm": _llm.backend,
         "stt": _stt.backend or "unavailable",
         "db": dbx.DB_PATH,
     }
+
+
+class RankerConfigIn(BaseModel):
+    ranker: str = "greedy"                     # greedy | neural | fsegnn-pjf
+    neural_ce_path: Optional[str] = None       # thư mục ce_doan_seed13
+    fsegnn_model_path: Optional[str] = None    # đường dẫn checkpoint .pt
+
+
+def _is_neural_available() -> bool:
+    p = _neural.ce_path
+    if not p or not os.path.isdir(p):
+        return False
+    has_cfg = os.path.isfile(os.path.join(p, "config.json"))
+    has_weights = (
+        os.path.isfile(os.path.join(p, "model.safetensors"))
+        or os.path.isfile(os.path.join(p, "pytorch_model.bin"))
+    )
+    return has_cfg and has_weights
+
+
+def _is_fsegnn_available() -> bool:
+    p = _fsegnn_pjf.model_path
+    return bool(p and os.path.isfile(p))
+
+
+def _ranker_catalog() -> List[Dict[str, Any]]:
+    return [
+        {
+            "id": "greedy",
+            "label": "Greedy + SBERT",
+            "hint": "Bộ xếp hạng gốc: Greedy One-to-One Skill Matching + Cosine Document Similarity (SBERT)",
+            "available": True,
+            "model_version": "greedy-v1",
+            "loaded": True,
+        },
+        {
+            "id": "neural",
+            "label": "Neural Ranker (Cross-Encoder)",
+            "hint": "2 tầng: MiniLM Top-30 + Cross-Encoder tinh chỉnh (ce_doan_seed13, gộp mean)",
+            "available": _is_neural_available(),
+            "model_version": "neural-minilm-ce-seed13",
+            "model_path": _neural.ce_path or "",
+            "loaded": _neural._ce is not None,
+        },
+        {
+            "id": "fsegnn-pjf",
+            "label": "FSE-GNN-PJF",
+            "hint": "2 tầng: MiniLM Top-30 + Graph Neural Network & Cubic KAN checkpoint",
+            "available": _is_fsegnn_available(),
+            "model_version": _fsegnn_pjf._model_version or "fsegnn-pjf",
+            "model_path": _fsegnn_pjf.model_path or "",
+            "loaded": _fsegnn_pjf._model is not None,
+        },
+    ]
+
+
+@app.get("/api/v1/ranker/config")
+def get_ranker_config():
+    """Đọc cấu hình bộ xếp hạng CV (matching model) hiện tại và trạng thái sẵn sàng."""
+    catalog = _ranker_catalog()
+    cur = next((c for c in catalog if c["id"] == _ACTIVE_RANKER), catalog[0])
+    return {
+        "ranker": _ACTIVE_RANKER,
+        "available": cur["available"],
+        "neural_ce_path": _neural.ce_path or "",
+        "fsegnn_model_path": _fsegnn_pjf.model_path or "",
+        "rankers": catalog,
+    }
+
+
+@app.post("/api/v1/ranker/config")
+def set_ranker_config(body: RankerConfigIn):
+    """Hotswap bộ xếp hạng CV runtime — đổi giữa greedy / neural / fsegnn-pjf không cần restart server."""
+    global _ACTIVE_RANKER, _neural, _fsegnn_pjf
+    target = (body.ranker or "").strip().lower()
+    if target not in _VALID_RANKERS:
+        raise HTTPException(
+            400, f"ranker không hợp lệ: {body.ranker!r} (chỉ hỗ trợ {', '.join(_VALID_RANKERS)})"
+        )
+    if body.neural_ce_path is not None:
+        new_ce = body.neural_ce_path.strip() or _resolve_default_neural_path()
+        if new_ce != _neural.ce_path:
+            _neural = NeuralRanker(ce_path=new_ce)
+    if body.fsegnn_model_path is not None:
+        new_fg = body.fsegnn_model_path.strip() or _resolve_default_fsegnn_path()
+        if new_fg != _fsegnn_pjf.model_path:
+            _fsegnn_pjf = FSEGNNPJFRanker(model_path=new_fg)
+    _ACTIVE_RANKER = target
+    return get_ranker_config()
 
 
 class LLMConfigIn(BaseModel):
@@ -152,25 +279,33 @@ def list_llm_models():
 
 
 _PROVIDER_DEFAULTS = {
-    "ollama":    {"model": "qwen2.5:3b", "base_url": "http://localhost:11434"},
+    "ollama":    {"model": "gemma3:4b", "base_url": "http://localhost:11434"},
     "lmstudio":  {"model": "local-model", "base_url": "http://localhost:1234/v1"},
     "openai":    {"model": "gpt-4o-mini", "base_url": "https://api.openai.com/v1"},
     "vllm":      {"model": "model-id", "base_url": "http://localhost:8001/v1"},
     "openrouter":{"model": "model-id", "base_url": "https://openrouter.ai/api/v1"},
-    "gemini":    {"model": "gemini-1.5-flash", "base_url": ""},
+    "gemini":    {"model": "gemini-3.5-flash-lite", "base_url": ""},
     "rule":      {"model": "", "base_url": ""},
 }
 
 
 @app.post("/api/v1/llm/config")
 def set_llm_config(body: LLMConfigIn):
-    """Đổi provider/model runtime — áp cho các agent mới (singleton _llm reset)."""
+    """Hotswap provider/model runtime — áp dụng ngay cho cả phiên phỏng vấn đang mở lẫn phiên mới."""
     global _llm
     d = _PROVIDER_DEFAULTS.get(body.provider, {})
     _llm = LLM(provider=body.provider,
                model=body.model or d.get("model") or _llm.model,
                base_url=body.base_url or d.get("base_url") or _llm.base_url,
                api_key=body.api_key or _llm.api_key)
+    # Hotswap trực tiếp vào mọi phiên phỏng vấn đang chạy trong RAM
+    for sess in _ENGINES.values():
+        eng = sess.get("engine")
+        if eng is not None:
+            eng.llm = _llm
+            eng.interviewer.llm = _llm
+            eng.inspector.llm = _llm
+            eng.evaluator.llm = _llm
     return get_llm_config()
 
 
@@ -211,11 +346,21 @@ def get_job(job_id: str):
         return job
 
 
-@app.get("/api/v1/candidates")
-def list_candidates():
-    """HR Dashboard: danh sách ứng viên (để chọn khi start interview)."""
+@app.post("/api/v1/db/clear")
+def clear_db():
+    """Xóa sạch toàn bộ dữ liệu trong SQLite và cache RAM (_ENGINES, _SCREENING_JOBS)."""
     with dbx.get_conn() as conn:
-        return dbx.list_candidates(conn)
+        deleted = dbx.clear_database(conn)
+    _ENGINES.clear()
+    _SCREENING_JOBS.clear()
+    return {"ok": True, "deleted": deleted}
+
+
+@app.get("/api/v1/candidates")
+def list_candidates(job_id: Optional[str] = None):
+    """HR Dashboard: danh sách ứng viên (nếu có job_id thì xếp theo điểm matching giảm dần)."""
+    with dbx.get_conn() as conn:
+        return dbx.list_candidates(conn, job_id=job_id)
 
 
 @app.get("/api/v1/interviews")
@@ -320,6 +465,8 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
             df = pd.DataFrame([{
                 "ID": r["resume_id"],
                 "Resume_str": r["cleaned_text"] or r["anonymized_text"] or "",
+                # NeuralRanker cần văn bản còn xuống dòng và chữ hoa (cleaned_text đã mất cả hai)
+                "Resume_anon": r["anonymized_text"] or "",
                 "Category": r["original_filename"] or "cv",
             } for r in resumes])
             df = df[df["Resume_str"].str.len() > 0]
@@ -331,28 +478,46 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
             jd_text = f"{job['title']}\n{job['description']}"
             jd_skills = job["required_skills"] or ""
 
-            # Cache embedding per CV: encode 1 lần, lưu DB, upsert VectorStore
-            _SCREENING_JOBS[run_id]["note"] = "embedding..."
-            texts = df["Resume_str"].tolist()
-            embs = _embedder.encode(texts)
-            id2emb = {rid: e for rid, e in zip(df["ID"].tolist(), embs)}
-            try:
-                from backend.app.rag.vector_store import get_store
-                vs = get_store()
-                for rid, e in id2emb.items():
-                    dbx.update_resume_embedding(
-                        conn, rid, _json.dumps(np.asarray(e).tolist()))
-                    if vs.available():
-                        vs.upsert_resume(rid, np.asarray(e, np.float32),
-                                         {"type": "cv"})
-            except Exception:
-                pass
+            ranker = body.ranker or _ACTIVE_RANKER
+            if ranker not in _VALID_RANKERS:
+                raise ValueError(f"ranker không hợp lệ: {ranker!r}")
+
+            if ranker not in ("neural", "fsegnn-pjf"):  # hai ranker neural tự mã hóa riêng
+                # Cache embedding per CV: encode 1 lần, lưu DB, upsert VectorStore
+                _SCREENING_JOBS[run_id]["note"] = "embedding..."
+                texts = df["Resume_str"].tolist()
+                embs = _embedder.encode(texts)
+                id2emb = {rid: e for rid, e in zip(df["ID"].tolist(), embs)}
+                try:
+                    from backend.app.rag.vector_store import get_store
+                    vs = get_store()
+                    for rid, e in id2emb.items():
+                        dbx.update_resume_embedding(
+                            conn, rid, _json.dumps(np.asarray(e).tolist()))
+                        if vs.available():
+                            vs.upsert_resume(rid, np.asarray(e, np.float32),
+                                             {"type": "cv"})
+                except Exception:
+                    pass
 
             _SCREENING_JOBS[run_id]["note"] = "matching..."
-            top = _greedy.rank_candidates(
-                df, job_description=jd_text, job_skills=jd_skills,
-                text_column="Resume_str", id_column="ID",
-                category_column="Category", top_k=body.top_k)
+            if ranker == "neural":
+                # top_k <= 30: từ hạng 31 trở đi NeuralRanker không có s_cv (None), fusion không đọc được
+                top = _neural.rank_candidates(
+                    df, job_description=jd_text, job_skills=jd_skills,
+                    text_column="Resume_anon", id_column="ID",
+                    category_column="Category", top_k=min(body.top_k, 30))
+            elif ranker == "fsegnn-pjf":
+                # Giữ cùng hợp đồng API với NeuralRanker: chỉ persist Top-30.
+                top = _fsegnn_pjf.rank_candidates(
+                    df, job_description=jd_text, job_skills=jd_skills,
+                    text_column="Resume_anon", id_column="ID",
+                    category_column="Category", top_k=min(body.top_k, 30))
+            else:
+                top = _greedy.rank_candidates(
+                    df, job_description=jd_text, job_skills=jd_skills,
+                    text_column="Resume_str", id_column="ID",
+                    category_column="Category", top_k=body.top_k)
 
             tfidf_map, kw_map = {}, {}
             baselines_ran = False
@@ -371,6 +536,8 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
 
             for res in top:
                 rid = res["resume_id"]
+                if res["s_cv"] is None:   # không lưu dòng không có điểm: fusion làm float(s_cv_final)
+                    continue
                 dbx.upsert_screening_result(
                     conn, job_id=job_id, resume_id=rid,
                     s_cv_tfidf=tfidf_map.get(rid) if baselines_ran else None,
@@ -379,13 +546,15 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
                     s_cv_greedy=res["skill_coverage"],
                     s_cv_final=res["s_cv"],
                     matched_skills=res["matched_skills"],
-                    rank=res["rank"],
+                    rank=res["rank"], ranker_name=ranker,
+                    model_version=res.get("model_version") or (
+                        "neural-minilm-ce-seed13" if ranker == "neural" else "greedy-v1"),
                 )
             dbx.insert_audit(conn, actor="api", action="run_screening",
                              payload={"job_id": job_id, "top_k": body.top_k,
                                       "n_resumes": len(df), "async": True})
         _SCREENING_JOBS[run_id].update(status="done", count=len(top),
-                                       results=top)
+                                       ranker=ranker, results=top)
     except Exception as e:
         _SCREENING_JOBS[run_id].update(status="error",
                                        note=f"{type(e).__name__}: {e}")
@@ -505,10 +674,13 @@ def start_interview(body: InterviewStartIn):
 
 
 def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
-                    body: Optional[AnswerIn] = None) -> Dict[str, Any]:
+                    body: Optional[AnswerIn] = None,
+                    audio_bytes: Optional[bytes] = None,
+                    audio_mime: str = "audio/webm",
+                    audio_duration_ms: Optional[int] = None) -> Dict[str, Any]:
     """
-    Nạp câu trả lời vào engine -> persist transcript/evaluation/session status.
-    Dùng chung cho submit_answer (text) và submit_audio (STT->text).
+    Nạp câu trả lời vào engine -> persist transcript/audio_recording/evaluation/session status.
+    Dùng chung cho submit_answer (text) và submit_audio (STT->text + lưu voice raw vào DB).
     MUST be called under sess["lock"] để tránh race khi audio+text cùng session.
     """
     st = sess["state"]
@@ -527,6 +699,12 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
                 conn, session_id, last_cand["turn_index"], "candidate", text,
                 injection_flag=last_cand.get("injection_flag", False),
                 injection_reason=last_cand.get("injection_reason", ""))
+            result["transcript_id"] = tid
+            if audio_bytes:
+                aid = dbx.insert_audio_recording(
+                    conn, session_id, tid, audio_bytes,
+                    mime_type=audio_mime, duration_ms=audio_duration_ms)
+                result["audio_id"] = aid
             if last_cand.get("scores") and not last_cand.get("injection_flag"):
                 dbx.insert_evaluation(conn, session_id, tid, last_cand["scores"])
 
@@ -541,20 +719,6 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
             dbx.insert_evaluation(conn, session_id, None,
                                   {"s_interview": st.get("s_interview", 0.0),
                                    "rationale": "session aggregate"})
-        if body.duration_ms is not None or body.paste_used:
-            flags = []
-            wc = body.word_count or len(body.text.split())
-            wpm = wc / (body.duration_ms / 60000.0) if body.duration_ms else None
-            if body.paste_used:
-                flags.append("paste")
-            if wpm and wpm > 120:         
-                flags.append("fast_typing")
-            if flags:
-                dbx.insert_audit(conn, session_id=session_id, actor="system",
-                                 action="anti_cheat",
-                                 payload={"flags": flags, "wpm": round(wpm or 0, 1),
-                                          "word_count": wc,
-                                          "duration_ms": body.duration_ms})
         elif result["flagged"]:
             sess["flag_count"] = sess.get("flag_count", 0) + 1
             ftype = (last_cand or {}).get("injection_reason", "")
@@ -562,13 +726,14 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
                 dbx.update_session_status(conn, session_id, "flagged")
             else:
                 dbx.update_session_status(conn, session_id, "active")
+
         cheat_flags: List[str] = []
         if body is not None and (body.duration_ms is not None or body.paste_used):
             wc = body.word_count or len(text.split())
             wpm = wc / (body.duration_ms / 60000.0) if body.duration_ms else None
             if body.paste_used:
                 cheat_flags.append("paste")
-            if wpm and wpm > 120:          
+            if wpm and wpm > 120:
                 cheat_flags.append("fast_typing")
             if cheat_flags:
                 st.setdefault("flags", []).append(f"anti_cheat:{','.join(cheat_flags)}")
@@ -592,28 +757,84 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
 @app.post("/api/v1/interview/{session_id}/answer")
 async def submit_answer(session_id: str, body: AnswerIn):
     sess = _session_or_404(session_id)
+    if sess.get("mode") == "voice":
+        raise HTTPException(400, "Phiên phỏng vấn Voice chỉ chấp nhận trả lời bằng giọng nói.")
     async with sess["lock"]:
         return await run_in_threadpool(_process_answer, session_id, sess, body.text, body)
 
 
-@app.post("/api/v1/interview/{session_id}/audio")
-async def submit_audio(session_id: str, file: UploadFile = File(...)):
-    """
-    Nhận audio chunk -> STT -> trả text -> đẩy qua pipeline trả lời.
-    STT chạy trong threadpool (blocking), state mutate dưới per-session lock.
-    Nếu STT offline -> 501 để FE fallback text-input.
-    """
-    sess = _session_or_404(session_id)
+@app.post("/api/v1/interview/{session_id}/transcribe")
+async def transcribe_audio_only(
+    session_id: str,
+    file: UploadFile = File(...),
+    language: Optional[str] = Form(None),
+):
+    """Chỉ phiên âm voice -> text để ứng viên xem và chỉnh sửa trước khi bấm Gửi."""
+    _session_or_404(session_id)
     if not _stt.available():
         raise HTTPException(501, "STT backend unavailable (faster-whisper/model missing)")
     audio = await file.read()
-    text = await run_in_threadpool(_stt.transcribe, audio)
-    if not text.strip():
-        return {"text": "", "answer_result": None,
-                "note": "no speech detected"}
+    if not audio:
+        raise HTTPException(400, "empty audio file")
+    text = await run_in_threadpool(_stt.transcribe, audio, 16000, language, None)
+    return {"text": text}
+
+
+@app.post("/api/v1/interview/{session_id}/audio")
+async def submit_audio(
+    session_id: str,
+    file: UploadFile = File(...),
+    text: Optional[str] = Form(None),
+    duration_ms: Optional[int] = Form(None),
+    language: Optional[str] = Form(None),
+):
+    """
+    Nhận file voice raw (+ tùy chọn transcript `text` ứng viên đã kiểm tra/chỉnh sửa).
+    Nếu `text` chưa truyền thì tự STT bằng faster-whisper (không chèn initial_prompt).
+    Lưu cả transcript và voice raw (BLOB) vào SQLite DB rồi chạy pipeline chấm điểm & hỏi tiếp.
+    """
+    sess = _session_or_404(session_id)
+    audio = await file.read()
+    if not audio:
+        raise HTTPException(400, "empty audio file")
+    mime_type = (file.content_type or "audio/webm").split(";")[0].strip() or "audio/webm"
+
+    final_text = (text or "").strip()
+    if not final_text:
+        if not _stt.available():
+            raise HTTPException(501, "STT backend unavailable (faster-whisper/model missing)")
+        final_text = await run_in_threadpool(_stt.transcribe, audio, 16000, language, None)
+
+    if not final_text.strip():
+        return {"text": "", "audio_id": None, "transcript_id": None,
+                "answer_result": None, "note": "no speech detected"}
     async with sess["lock"]:
-        result = await run_in_threadpool(_process_answer, session_id, sess, text)
-    return {"text": text, "answer_result": result}
+        result = await run_in_threadpool(
+            _process_answer, session_id, sess, final_text, None, audio, mime_type, duration_ms
+        )
+    return {
+        "text": final_text,
+        "audio_id": result.get("audio_id"),
+        "transcript_id": result.get("transcript_id"),
+        "answer_result": result,
+    }
+
+
+@app.get("/api/v1/interview/audio/{audio_id}")
+def get_interview_audio(audio_id: str):
+    """Phát lại bản ghi âm voice raw đã lưu trong SQLite."""
+    with dbx.get_conn() as conn:
+        rec = dbx.get_audio_recording(conn, audio_id)
+    if not rec or not rec.get("audio_blob"):
+        raise HTTPException(404, "audio recording not found")
+    return Response(
+        content=bytes(rec["audio_blob"]),
+        media_type=rec.get("mime_type") or "audio/webm",
+        headers={
+            "Accept-Ranges": "bytes",
+            "Content-Disposition": f'inline; filename="voice_{audio_id[:8]}.webm"',
+        },
+    )
 
 
 @app.get("/api/v1/interview/{session_id}/transcript")
@@ -798,7 +1019,8 @@ async def bulk_upload_resumes(
         for f in files:
             try:
                 suffix = os.path.splitext(f.filename or "")[1].lower()
-                if detect_format("x" + suffix) is None:
+                fmt = detect_format("x" + suffix)
+                if fmt is None:
                     results.append({"file": f.filename, "ok": False,
                                     "reason": f"unsupported {suffix}"})
                     continue
@@ -815,11 +1037,14 @@ async def bulk_upload_resumes(
                     continue
                 anon = _pii.remove_pii(raw)
                 clean = _cleaner.clean_text(anon)
-                nm = f.filename.rsplit(".", 1)[0][:40]
+                base_name = os.path.basename(f.filename or "cv")
+                nm = base_name.rsplit(".", 1)[0][:40]
+                slug = "".join(ch if ch.isalnum() else "_" for ch in nm.lower())[:16].strip("_") or "cv"
+                unique_email = f"{slug}_{dbx._new_id()[:8]}@cv.local"
                 cid = dbx.create_candidate(conn, name_prefix + nm,
-                                           f"{nm[:8]}@cv.local", "")
-                rid = dbx.create_resume(conn, cid, f.filename,
-                                        suffix.lstrip("."), raw, anon, clean,
+                                           unique_email, "")
+                rid = dbx.create_resume(conn, cid, base_name,
+                                        fmt, raw, anon, clean,
                                         job_id=job_id)
                 results.append({"file": f.filename, "ok": True,
                                 "resume_id": rid, "candidate_id": cid,

@@ -6,7 +6,7 @@ chạy offline, deterministic. Screening endpoint dùng Embedder hashing fallbac
 
 Chạy: python -m pytest tests/test_fusion_and_api.py -v
 """
-import sys, os
+import sys, os, time
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import pytest
@@ -153,6 +153,11 @@ def test_screening_topk(client):
     r = client.post(f"/api/v1/screening/top-k/{jid}", json={"top_k": 2})
     assert r.status_code == 200, r.text
     body = r.json()
+    deadline = time.time() + 10
+    while body["status"] in ("queued", "running") and time.time() < deadline:
+        time.sleep(0.05)
+        body = client.get(f"/api/v1/screening/run/{body['run_id']}").json()
+    assert body["status"] == "done", body
     assert body["count"] == 2
     top1 = body["results"][0]
     assert top1["rank"] == 1

@@ -6,6 +6,8 @@ import {
   getTranscript,
   submitAnswer,
   submitAudio,
+  transcribeAudio,
+  getAudioUrl,
   runFusion,
 } from "@/lib/api";
 import type { InterviewSession, AnswerResult } from "@/lib/types";
@@ -16,6 +18,7 @@ interface ChatMsg {
   flag?: boolean;
   reason?: string;
   s_interview?: number;
+  audio_id?: string | null;
 }
 
 export default function InterviewRoomPage() {
@@ -39,9 +42,30 @@ export default function InterviewRoomPage() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const recRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const recStartRef = useRef<number>(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const [waveAmps, setWaveAmps] = useState<number[]>([]);
+  const [recSeconds, setRecSeconds] = useState<number>(0);
+  const [sttLang, setSttLang] = useState<"en" | "vi" | "auto">("en");
+  const [transcribing, setTranscribing] = useState(false);
+  const [pendingAudio, setPendingAudio] = useState<{
+    blob: Blob;
+    url: string;
+    durationMs: number;
+  } | null>(null);
+
+  const isVoiceMode = sess?.mode === "voice";
+
+  const clearPendingAudio = useCallback(() => {
+    setPendingAudio((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return null;
+    });
+    if (sess?.mode === "voice") {
+      setInput("");
+    }
+  }, [sess?.mode]);
 
   // Tải transcript và thông tin phiên
   useEffect(() => {
@@ -55,6 +79,7 @@ export default function InterviewRoomPage() {
           flag: t.injection_flag,
           reason: t.injection_reason,
           s_interview: t.scores?.s_interview,
+          audio_id: t.audio_id,
         }));
         setMsgs(list);
         setDone(r.session.status === "completed");
@@ -68,18 +93,30 @@ export default function InterviewRoomPage() {
   }, [session_id]);
 
   useEffect(() => {
+    if (!recording) {
+      setRecSeconds(0);
+      return;
+    }
+    const id = setInterval(() => {
+      setRecSeconds(Math.floor((Date.now() - recStartRef.current) / 1000));
+    }, 500);
+    return () => clearInterval(id);
+  }, [recording]);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [msgs, sending]);
 
-  // Gửi câu trả lời dạng văn bản
+  // Gửi câu trả lời (văn bản thuần HOẶC transcript đã sửa kèm bản ghi âm gốc)
   const sendText = useCallback(async () => {
     const text = input.trim();
-    if (!text || sending || done) return;
+    if (!text || sending || transcribing || done) return;
 
     setSending(true);
     setErr("");
     setMsgs((m) => [...m, { speaker: "candidate", content: text }]);
 
+    const audioToSend = pendingAudio;
     const meta = {
       duration_ms: typingStart ? Date.now() - typingStart : undefined,
       paste_used: pasted || undefined,
@@ -89,15 +126,40 @@ export default function InterviewRoomPage() {
     setInput("");
     setTypingStart(null);
     setPasted(false);
+    clearPendingAudio();
 
     try {
-      const r = await submitAnswer(session_id, text, meta);
-      handleResult(r);
+      if (audioToSend) {
+        const r = await submitAudio(
+          session_id,
+          audioToSend.blob,
+          audioToSend.durationMs,
+          sttLang,
+          text
+        );
+        if (r.audio_id) {
+          setMsgs((m) => {
+            const c = [...m];
+            const i = c
+              .map((x, j) => ({ ...x, j }))
+              .filter((x) => x.speaker === "candidate")
+              .pop()?.j;
+            if (i != null) {
+              c[i] = { ...c[i], audio_id: r.audio_id };
+            }
+            return c;
+          });
+        }
+        if (r.answer_result) handleResult(r.answer_result);
+      } else {
+        const r = await submitAnswer(session_id, text, meta);
+        handleResult(r);
+      }
     } catch (e: any) {
       setErr(e.message);
     }
     setSending(false);
-  }, [input, sending, done, session_id, typingStart, pasted]);
+  }, [input, sending, transcribing, done, session_id, typingStart, pasted, pendingAudio, sttLang, clearPendingAudio]);
 
   // Xử lý phản hồi từ Agent Engine
   function handleResult(r: AnswerResult & { anti_cheat?: any }) {
@@ -149,8 +211,19 @@ export default function InterviewRoomPage() {
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const rec = new MediaRecorder(stream);
+      const preferredMime =
+        typeof MediaRecorder !== "undefined" &&
+        MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+          ? "audio/webm;codecs=opus"
+          : typeof MediaRecorder !== "undefined" &&
+            MediaRecorder.isTypeSupported("audio/webm")
+          ? "audio/webm"
+          : "";
+      const rec = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
       chunksRef.current = [];
+      recStartRef.current = Date.now();
       setWaveAmps([]);
 
       rec.ondataavailable = (e) => {
@@ -159,37 +232,39 @@ export default function InterviewRoomPage() {
 
       rec.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
-
-        setSending(true);
-        setErr("");
-        setMsgs((m) => [...m, { speaker: "candidate", content: "[Đang chuyển đổi giọng nói sang văn bản…]" }]);
-
-        try {
-          const r = await submitAudio(session_id, blob);
-          setMsgs((m) => {
-            const c = [...m];
-            const i = c
-              .map((x, j) => ({ ...x, j }))
-              .filter((x) => x.speaker === "candidate")
-              .pop()?.j;
-            if (i != null) {
-              c[i] = {
-                speaker: "candidate",
-                content: r.text || "(Không nhận diện được giọng nói)",
-              };
-            }
-            return c;
-          });
-          if (r.answer_result) handleResult(r.answer_result);
-        } catch (e: any) {
-          setErr(e.message === "STT offline" ? "Dịch vụ STT ngoại tuyến — vui lòng nhập văn bản." : e.message);
-          setMsgs((m) => m.filter((x) => x.content !== "[Đang chuyển đổi giọng nói sang văn bản…]"));
+        const durationMs = Math.max(0, Date.now() - recStartRef.current);
+        const mime = rec.mimeType || preferredMime || "audio/webm";
+        const blob = new Blob(chunksRef.current, { type: mime });
+        if (blob.size === 0) {
+          setErr("Bản ghi âm rỗng — vui lòng nói rõ hơn rồi thử lại.");
+          return;
         }
-        setSending(false);
+
+        // Lưu bản ghi tạm để nghe thử và đính kèm khi bấm Gửi
+        const localUrl = URL.createObjectURL(blob);
+        setPendingAudio((prev) => {
+          if (prev?.url) URL.revokeObjectURL(prev.url);
+          return { blob, url: localUrl, durationMs };
+        });
+
+        setTranscribing(true);
+        setErr("");
+        setInput("");
+        try {
+          const r = await transcribeAudio(session_id, blob, sttLang);
+          const transcript = (r.text || "").trim();
+          if (!transcript) {
+            setErr("Không nhận diện được giọng nói — vui lòng bấm Nói lại.");
+          } else {
+            setInput(transcript);
+          }
+        } catch (e: any) {
+          setErr(e.message === "STT offline" ? "Dịch vụ STT ngoại tuyến — vui lòng kiểm tra Whisper STT." : e.message);
+        }
+        setTranscribing(false);
       };
 
-      rec.start();
+      rec.start(250);
       recRef.current = rec;
       setRecording(true);
 
@@ -331,40 +406,134 @@ export default function InterviewRoomPage() {
                 Xem Báo Cáo Đánh Giá Toàn Diện
               </button>
             </div>
-          ) : (
-            <div className="flex items-end gap-2.5">
-              <button
-                type="button"
-                onClick={toggleMic}
-                title={recording ? "Dừng ghi âm" : "Trả lời bằng giọng nói (Voice)"}
-                className={`h-10 w-10 rounded-md flex items-center justify-center transition-all duration-150 shrink-0 ${
-                  recording
-                    ? "bg-danger text-white animate-pulse shadow-md shadow-danger/30"
-                    : "bg-panelLight border border-edge text-slate-300 hover:text-white hover:border-accent-light"
-                }`}
-              >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
-                </svg>
-              </button>
+          ) : isVoiceMode ? (
+            <div className="space-y-3">
+              {(pendingAudio || transcribing) && (
+                <div className="rounded-md border border-teal/30 bg-ink/80 p-3 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="badge bg-teal-muted text-teal-light border border-teal/30 text-[10px] font-mono">
+                        VOICE TRANSCRIPT (CHỈ ĐỌC)
+                      </span>
+                      {transcribing && (
+                        <span className="text-slate-300 italic text-[11px]">
+                          Đang chuyển giọng nói sang văn bản…
+                        </span>
+                      )}
+                    </div>
+                    {pendingAudio && !transcribing && (
+                      <audio
+                        controls
+                        src={pendingAudio.url}
+                        className="h-7 max-w-xs"
+                      />
+                    )}
+                  </div>
 
-              {recording && (
-                <div className="flex items-end gap-0.5 h-10 px-2 bg-ink/60 rounded border border-edge/60">
-                  {waveAmps.map((v, idx) => (
-                    <div
-                      key={idx}
-                      className="w-1 rounded-t bg-teal-light transition-all duration-75"
-                      style={{ height: `${Math.max(4, v * 32)}px` }}
-                    />
-                  ))}
-                  {waveAmps.length === 0 && (
-                    <span className="text-[10px] text-slate-500 self-center">Đang lắng nghe…</span>
+                  {!transcribing && (
+                    <div className="rounded border border-edge/70 bg-panel/80 px-3 py-2 text-xs text-slate-200 whitespace-pre-wrap select-text">
+                      {input || (
+                        <span className="text-slate-500 italic">
+                          Không nhận diện được nội dung — hãy bấm "Nói lại".
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {!transcribing && (
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-[11px] text-slate-400">
+                        Chế độ Voice không cho sửa text trực tiếp. Nếu nhận diện sai, bấm <b>Nói lại</b>.
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearPendingAudio();
+                            setInput("");
+                            setErr("");
+                          }}
+                          disabled={sending}
+                          className="btn-ghost h-8 px-3 text-xs border border-edge"
+                        >
+                          Nói lại
+                        </button>
+                        <button
+                          type="button"
+                          onClick={sendText}
+                          disabled={sending || !pendingAudio || !input.trim()}
+                          className="btn-primary h-8 px-4 text-xs"
+                        >
+                          {sending ? "Đang gửi…" : "Gửi câu trả lời"}
+                        </button>
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
 
+              <div className="flex items-center gap-2.5">
+                <select
+                  aria-label="Ngôn ngữ nhận diện giọng nói"
+                  value={sttLang}
+                  onChange={(e) => setSttLang(e.target.value as any)}
+                  disabled={recording || sending || transcribing}
+                  className="h-10 w-16 px-1.5 rounded-md border border-edge bg-ink text-slate-200 text-[11px] font-mono shrink-0 focus:outline-none focus:border-accent"
+                  title="Ngôn ngữ STT (Whisper)"
+                >
+                  <option value="en">EN</option>
+                  <option value="vi">VI</option>
+                  <option value="auto">Auto</option>
+                </select>
+
+                <button
+                  type="button"
+                  onClick={toggleMic}
+                  disabled={sending || transcribing}
+                  className={`h-10 px-4 rounded-md flex items-center justify-center gap-2 text-xs font-medium transition-all duration-150 shrink-0 ${
+                    recording
+                      ? "bg-danger text-white animate-pulse shadow-md shadow-danger/30"
+                      : "btn-primary"
+                  }`}
+                >
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+                  </svg>
+                  {recording
+                    ? "Dừng ghi âm"
+                    : pendingAudio
+                    ? "Ghi âm lại"
+                    : "Bấm để nói"}
+                </button>
+
+                {recording ? (
+                  <div className="flex items-center gap-2 h-10 px-3 bg-ink/60 rounded border border-danger/40 flex-1">
+                    <span className="text-[11px] font-mono text-danger-light shrink-0">
+                      ● {String(Math.floor(recSeconds / 60)).padStart(2, "0")}:
+                      {String(recSeconds % 60).padStart(2, "0")}
+                    </span>
+                    <div className="flex items-end gap-0.5 h-7">
+                      {waveAmps.map((v, idx) => (
+                        <div
+                          key={idx}
+                          className="w-1 rounded-t bg-teal-light transition-all duration-75"
+                          style={{ height: `${Math.max(4, v * 26)}px` }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-slate-400">
+                    Phiên phỏng vấn Voice — chỉ trả lời bằng giọng nói (không nhập text).
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-end gap-2.5">
               <textarea
-                className="inp flex-1 resize-none h-10 py-2.5 text-xs font-sans"
+                className="inp flex-1 resize-none min-h-[2.5rem] max-h-28 py-2 text-xs font-sans"
+                rows={1}
                 placeholder="Nhập câu trả lời của ứng viên… (Nhấn Enter để gửi, Shift+Enter xuống dòng)"
                 value={input}
                 onChange={(e) => {
@@ -515,6 +684,21 @@ function MessageBubble({ m, index }: { m: ChatMsg; index: number }) {
         )}
 
         <div className="whitespace-pre-wrap">{m.content}</div>
+
+        {!isAgent && m.audio_id && (
+          <div className="mt-2.5 pt-2 border-t border-white/10 space-y-1">
+            <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-teal-light" />
+              Bản ghi âm gốc (Voice Raw)
+            </span>
+            <audio
+              controls
+              preload="metadata"
+              src={getAudioUrl(m.audio_id)}
+              className="w-full h-8 max-w-xs"
+            />
+          </div>
+        )}
 
         {!isAgent && m.s_interview != null && !m.flag && (
           <div className="mt-2 pt-1.5 border-t border-white/5 flex items-center justify-end gap-1.5 text-[10px] font-mono text-teal-light">

@@ -1,0 +1,5 @@
+model,hit_at_1,mrr,spearman_rho
+Keyword Matcher,0.986,0.993,0.968
+TF-IDF Baseline,0.93,0.965,0.86
+SBERT Dense Cosine,0.934,0.967,0.868
+Proposed SBERT+Greedy,0.996,0.998,0.992

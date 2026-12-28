@@ -20,6 +20,10 @@ export interface Candidate {
   email?: string;
   phone?: string;
   created_at: string;
+  // Khi query theo job_id: điểm matching gần nhất
+  s_cv_final?: number | null;
+  rank?: number | null;
+  ranker_name?: string | null;
 }
 
 export interface ResumeListItem {
@@ -53,6 +57,10 @@ export interface ScreeningResult {
   full_name?: string;
   email?: string;
   original_filename?: string;
+  ranker_name?: string;
+  model_version?: string;
+  ce_score?: number | null;
+  stage?: string;
 }
 
 export interface MatchedSkill {
@@ -71,6 +79,9 @@ export interface Transcript {
   injection_reason?: string;
   created_at: string;
   scores?: Record<string, number> | null;
+  audio_id?: string | null;
+  audio_mime?: string | null;
+  audio_size_bytes?: number | null;
 }
 
 export interface Evaluation {
@@ -146,9 +157,28 @@ export interface Explainability {
 export interface Health {
   ok: boolean;
   embedder: string;
+  ranker?: string;
   llm: string;
   stt: string;
   db: string;
+}
+
+export interface RankerInfo {
+  id: "greedy" | "neural" | "fsegnn-pjf" | string;
+  label: string;
+  hint: string;
+  available: boolean;
+  model_version: string;
+  model_path?: string;
+  loaded?: boolean;
+}
+
+export interface RankerConfig {
+  ranker: string;
+  available: boolean;
+  neural_ce_path: string;
+  fsegnn_model_path: string;
+  rankers: RankerInfo[];
 }
 
 export interface AnswerResult {

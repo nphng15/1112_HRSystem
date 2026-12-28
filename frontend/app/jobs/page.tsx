@@ -8,8 +8,10 @@ import {
   runScreening,
   getScreening,
   bulkUploadResumes,
+  getRankerConfig,
+  setRankerConfig,
 } from "@/lib/api";
-import type { Job, ScreeningResult } from "@/lib/types";
+import type { Job, ScreeningResult, RankerConfig } from "@/lib/types";
 
 export default function JobsPage() {
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -18,8 +20,19 @@ export default function JobsPage() {
   const [screening, setScreening] = useState(false);
   const [msg, setMsg] = useState("");
   const [msgType, setMsgType] = useState<"info" | "error">("info");
+  const [rankerCfg, setRankerCfg] = useState<RankerConfig | null>(null);
+  const [activeRanker, setActiveRanker] = useState<string>("greedy");
+  const [swapping, setSwapping] = useState(false);
+  const [topK, setTopK] = useState<number>(10);
+  const [visibleCount, setVisibleCount] = useState<number>(10);
 
   useEffect(() => {
+    getRankerConfig()
+      .then((rc) => {
+        setRankerCfg(rc);
+        setActiveRanker(rc.ranker);
+      })
+      .catch(() => {});
     listJobs()
       .then((data) => {
         setJobs(data);
@@ -44,20 +57,53 @@ export default function JobsPage() {
     }
   }
 
-  async function doScreening() {
+  async function handleSwapRanker(nextRanker: string) {
+    setSwapping(true);
+    setMsg("");
+    try {
+      const updated = await setRankerConfig({ ranker: nextRanker });
+      setRankerCfg(updated);
+      setActiveRanker(updated.ranker);
+      setMsg(
+        `Đã chuyển model matching sang: ${updated.ranker}${updated.available ? "" : " (chưa có file model)"}`
+      );
+      setMsgType(updated.available ? "info" : "error");
+    } catch (e: any) {
+      setMsg(e.message);
+      setMsgType("error");
+    } finally {
+      setSwapping(false);
+    }
+  }
+
+  async function doScreening(overrideTopK?: number) {
     if (!sel) return;
+    const k = overrideTopK ?? topK;
     setScreening(true);
     setMsg("");
     try {
-      const r = await runScreening(sel.job_id, 10, true);
+      const r = await runScreening(sel.job_id, k, true, activeRanker);
       setResults(r.results || []);
-      setMsg(`Đã hoàn tất sàng lọc cho ${r.count ?? r.results?.length ?? 0} hồ sơ ứng viên`);
+      setVisibleCount(k);
+      setMsg(
+        `Đã hoàn tất sàng lọc (${r.ranker || activeRanker}, Top-${k}) cho ${r.count ?? r.results?.length ?? 0} hồ sơ ứng viên`
+      );
       setMsgType("info");
     } catch (e: any) {
       setMsg(e.message);
       setMsgType("error");
     }
     setScreening(false);
+  }
+
+  async function handleShowMore() {
+    const nextK = activeRanker === "greedy" ? Math.min(topK < 30 ? 30 : 50, 100) : 30;
+    setTopK(nextK);
+    if (results.length > visibleCount) {
+      setVisibleCount(Math.max(visibleCount + 20, nextK));
+    } else {
+      await doScreening(nextK);
+    }
   }
 
   return (
@@ -184,15 +230,53 @@ export default function JobsPage() {
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    Thuật toán Greedy One-to-One Matching kết hợp SBERT Document Similarity
+                    {rankerCfg?.rankers.find((r) => r.id === activeRanker)?.hint ||
+                      "Thuật toán Greedy One-to-One Matching kết hợp SBERT Document Similarity"}
                   </div>
                 </div>
 
-                <button
-                  onClick={doScreening}
-                  disabled={screening}
-                  className="btn-primary text-xs"
-                >
+                <div className="flex items-center gap-2 shrink-0">
+                  <select
+                    aria-label="Chọn model matching"
+                    value={activeRanker}
+                    disabled={screening || swapping}
+                    onChange={(e) => handleSwapRanker(e.target.value)}
+                    className="inp py-1.5 px-2.5 text-xs font-mono w-48"
+                  >
+                    {(rankerCfg?.rankers || [
+                      { id: "greedy", label: "Greedy + SBERT", available: true },
+                      { id: "neural", label: "Neural Ranker (CE)", available: true },
+                      { id: "fsegnn-pjf", label: "FSE-GNN-PJF", available: false },
+                    ]).map((rk) => (
+                      <option key={rk.id} value={rk.id}>
+                        {rk.label} {rk.available ? "" : "(chưa có model)"}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Số lượng Top-K"
+                    value={topK}
+                    disabled={screening || swapping}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setTopK(val);
+                      setVisibleCount(val);
+                    }}
+                    className="inp py-1.5 px-2 text-xs font-mono w-24"
+                  >
+                    <option value={10}>Top 10</option>
+                    <option value={20}>Top 20</option>
+                    <option value={30}>Top 30</option>
+                    {activeRanker === "greedy" && <option value={50}>Top 50</option>}
+                    {activeRanker === "greedy" && <option value={100}>Top 100</option>}
+                  </select>
+
+                  <button
+                    onClick={() => doScreening()}
+                    disabled={screening || swapping}
+                    className="btn-primary text-xs"
+                  >
                   {screening ? (
                     <>
                       <svg className="w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
@@ -210,7 +294,8 @@ export default function JobsPage() {
                       Chạy Screening
                     </>
                   )}
-                </button>
+                  </button>
+                </div>
               </div>
 
               <div className="divide-y divide-edge max-h-[30rem] overflow-y-auto">
@@ -220,10 +305,10 @@ export default function JobsPage() {
                     <p>Hãy tải lên CV ở cột bên trái và nhấn nút "Chạy Screening" ở trên.</p>
                   </div>
                 ) : (
-                  results.map((r) => {
+                  results.slice(0, visibleCount).map((r, idx) => {
                     const sCv = r.s_cv_final ?? r.s_cv ?? 0;
                     return (
-                      <div key={r.resume_id} className="p-4 hover:bg-panelLight/30 transition-colors">
+                      <div key={`${r.resume_id}-${idx}`} className="p-4 hover:bg-panelLight/30 transition-colors">
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-center gap-3">
                             <span className="w-7 h-7 rounded-md bg-accent/20 border border-accent/40 text-accent-light text-xs font-bold font-mono flex items-center justify-center shrink-0">
@@ -305,6 +390,44 @@ export default function JobsPage() {
                   })
                 )}
               </div>
+
+              {results.length > 0 && (
+                <div className="px-5 py-3 border-t border-edge bg-ink/20 flex items-center justify-between gap-3">
+                  <span className="text-[11px] font-mono text-slate-400">
+                    Đang hiển thị {Math.min(visibleCount, results.length)} / {results.length} ứng viên
+                    {activeRanker !== "greedy" ? " (Neural/FSE-GNN tối đa Top-30)" : ""}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {visibleCount > 10 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVisibleCount(10);
+                          setTopK(10);
+                        }}
+                        className="btn-ghost text-xs py-1 px-2.5"
+                      >
+                        Thu gọn Top 10
+                      </button>
+                    )}
+                    {(visibleCount < results.length ||
+                      (activeRanker === "greedy" ? topK < 50 : topK < 30)) && (
+                      <button
+                        type="button"
+                        onClick={handleShowMore}
+                        disabled={screening}
+                        className="btn-ghost text-xs py-1 px-3 border border-accent/40 text-accent-light hover:bg-accent/15"
+                      >
+                        {screening
+                          ? "Đang tải thêm…"
+                          : results.length > visibleCount
+                          ? `Xem thêm (${results.length - visibleCount} ứng viên)`
+                          : `Xem nhiều hơn (Top ${activeRanker === "greedy" ? (topK < 30 ? 30 : 50) : 30})`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="rounded-lg border border-dashed border-edge p-10 text-center text-xs text-slate-500">
@@ -642,13 +765,22 @@ function BulkUploadForm({
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
     setBusy(true);
-    setDetail("");
+    setDetail(`0/${files.length} hồ sơ…`);
     try {
-      const r = await bulkUploadResumes(files, jobId);
+      const r = await bulkUploadResumes(files, jobId, (done, total) => {
+        setDetail(`Đang nạp ${done}/${total} hồ sơ…`);
+      });
       const ok = r.uploaded;
       const fail = r.failed;
-      setDetail(`${ok} thành công ${fail > 0 ? `· ${fail} thất bại` : ""}`);
-      onDone(`Nạp hàng loạt: ${ok}/${files.length} hồ sơ hoàn tất`, fail > 0);
+      const failedReasons = (r.results || [])
+        .filter((x: any) => !x.ok)
+        .slice(0, 3)
+        .map((x: any) => `${x.file}: ${x.reason}`)
+        .join("; ");
+      setDetail(
+        `${ok} thành công${fail > 0 ? ` · ${fail} thất bại (${failedReasons})` : ""}`
+      );
+      onDone(`Nạp hàng loạt: ${ok}/${files.length} hồ sơ hoàn tất`, fail > 0 && ok === 0);
     } catch (err: any) {
       onDone(err.message, true);
     } finally {

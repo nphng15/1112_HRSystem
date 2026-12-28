@@ -13,7 +13,8 @@ def _new_id() -> str:
 
 
 @contextmanager
-def get_conn(db_path: str = DB_PATH) -> Iterator[sqlite3.Connection]:
+def get_conn(db_path: Optional[str] = None) -> Iterator[sqlite3.Connection]:
+    db_path = db_path or os.environ.get("HR_DB_PATH", DB_PATH)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
@@ -82,19 +83,100 @@ def list_jobs(conn: sqlite3.Connection, status: Optional[str] = None) -> List[Di
 
 # candidates + resumes
 def create_candidate(conn: sqlite3.Connection, full_name: str = "",
-                     email: str = "", phone: str = "") -> str:
+                     email: Optional[str] = "", phone: str = "") -> str:
     cid = _new_id()
+    clean_email = (email or "").strip() or None
     conn.execute(
         "INSERT INTO candidates (candidate_id, full_name, email, phone) VALUES (?,?,?,?)",
-        (cid, full_name, email, phone),
+        (cid, full_name, clean_email, phone),
     )
     return cid
 
 
-def list_candidates(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+def list_candidates(conn: sqlite3.Connection,
+                    job_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    if job_id:
+        _ensure_screening_provenance(conn)
+        rows = conn.execute(
+            """
+            SELECT c.*,
+                   sr.s_cv_final,
+                   sr.rank,
+                   sr.ranker_name
+            FROM candidates c
+            LEFT JOIN (
+                SELECT r.candidate_id,
+                       s.s_cv_final,
+                       s.rank,
+                       s.ranker_name,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY r.candidate_id
+                           ORDER BY s.created_at DESC, s.s_cv_final DESC
+                       ) AS rn
+                FROM screening_results s
+                JOIN resumes r ON r.resume_id = s.resume_id
+                WHERE s.job_id = ?
+            ) sr ON sr.candidate_id = c.candidate_id AND sr.rn = 1
+            ORDER BY (sr.s_cv_final IS NULL) ASC,
+                     sr.s_cv_final DESC,
+                     sr.rank ASC,
+                     c.created_at DESC
+            """,
+            (job_id,),
+        ).fetchall()
+        return _rows_to_dicts(rows)
     rows = conn.execute(
         "SELECT * FROM candidates ORDER BY created_at DESC").fetchall()
     return _rows_to_dicts(rows)
+
+
+<<<<<<< Updated upstream
+def clear_database(conn: sqlite3.Connection) -> Dict[str, int]:
+    """Xóa sạch toàn bộ dữ liệu trong 9 bảng, giữ nguyên schema."""
+=======
+def _ensure_audio_table(conn: sqlite3.Connection) -> None:
+    """Tạo bảng audio_recordings cho DB cũ nếu chưa có (không mất dữ liệu)."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS audio_recordings (
+            audio_id       TEXT PRIMARY KEY,
+            session_id     TEXT NOT NULL REFERENCES interview_sessions(session_id) ON DELETE CASCADE,
+            transcript_id  TEXT NOT NULL UNIQUE REFERENCES transcripts(transcript_id) ON DELETE CASCADE,
+            mime_type      TEXT NOT NULL DEFAULT 'audio/webm',
+            audio_blob     BLOB NOT NULL,
+            size_bytes     INTEGER NOT NULL,
+            duration_ms    INTEGER,
+            created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_audio_session ON audio_recordings(session_id)")
+
+
+def clear_database(conn: sqlite3.Connection) -> Dict[str, int]:
+    """Xóa sạch toàn bộ dữ liệu trong các bảng, giữ nguyên schema."""
+    _ensure_audio_table(conn)
+>>>>>>> Stashed changes
+    tables = (
+        "audit_logs",
+        "fusion_results",
+        "evaluations",
+<<<<<<< Updated upstream
+=======
+        "audio_recordings",
+>>>>>>> Stashed changes
+        "transcripts",
+        "interview_sessions",
+        "screening_results",
+        "resumes",
+        "candidates",
+        "jobs",
+    )
+    deleted: Dict[str, int] = {}
+    for t in tables:
+        cur = conn.execute(f"DELETE FROM {t}")
+        deleted[t] = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
+    return deleted
 
 
 def create_resume(conn: sqlite3.Connection, candidate_id: str,
@@ -153,16 +235,27 @@ def upsert_screening_result(conn: sqlite3.Connection, job_id: str, resume_id: st
                             s_cv_tfidf: float, s_cv_keyword: float,
                             s_cv_sbert: float, s_cv_greedy: float,
                             s_cv_final: float, matched_skills: Any,
-                            rank: int) -> str:
+                            rank: int, ranker_name: str = "greedy",
+                            model_version: Optional[str] = None) -> str:
+    _ensure_screening_provenance(conn)
     sid = _new_id()
     conn.execute(
         "INSERT INTO screening_results (screening_id, job_id, resume_id, s_cv_tfidf,"
-        " s_cv_keyword, s_cv_sbert, s_cv_greedy, s_cv_final, matched_skills, rank)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?)",
+        " s_cv_keyword, s_cv_sbert, s_cv_greedy, s_cv_final, matched_skills, rank, ranker_name, model_version)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
         (sid, job_id, resume_id, s_cv_tfidf, s_cv_keyword, s_cv_sbert,
-         s_cv_greedy, s_cv_final, _json_dumps(matched_skills), rank),
+         s_cv_greedy, s_cv_final, _json_dumps(matched_skills), rank, ranker_name, model_version),
     )
     return sid
+
+
+def _ensure_screening_provenance(conn: sqlite3.Connection) -> None:
+    """Add provenance columns for existing SQLite databases without data loss."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(screening_results)")}
+    if "ranker_name" not in columns:
+        conn.execute("ALTER TABLE screening_results ADD COLUMN ranker_name TEXT NOT NULL DEFAULT 'greedy'")
+    if "model_version" not in columns:
+        conn.execute("ALTER TABLE screening_results ADD COLUMN model_version TEXT")
 
 
 def list_screening_for_job(conn: sqlite3.Connection, job_id: str,
@@ -284,9 +377,42 @@ def list_sessions(conn: sqlite3.Connection,
     return out
 
 
+def insert_audio_recording(
+    conn: sqlite3.Connection,
+    session_id: str,
+    transcript_id: str,
+    audio_blob: bytes,
+    mime_type: str = "audio/webm",
+    duration_ms: Optional[int] = None,
+) -> str:
+    _ensure_audio_table(conn)
+    aid = _new_id()
+    conn.execute(
+        "INSERT INTO audio_recordings (audio_id, session_id, transcript_id,"
+        " mime_type, audio_blob, size_bytes, duration_ms) VALUES (?,?,?,?,?,?,?)",
+        (aid, session_id, transcript_id, mime_type or "audio/webm",
+         sqlite3.Binary(audio_blob), len(audio_blob), duration_ms),
+    )
+    return aid
+
+
+def get_audio_recording(conn: sqlite3.Connection, audio_id: str) -> Optional[Dict[str, Any]]:
+    _ensure_audio_table(conn)
+    row = conn.execute(
+        "SELECT audio_id, session_id, transcript_id, mime_type, audio_blob,"
+        " size_bytes, duration_ms, created_at FROM audio_recordings WHERE audio_id=?",
+        (audio_id,),
+    ).fetchone()
+    return _row_to_dict(row)
+
+
 def list_transcripts(conn: sqlite3.Connection, session_id: str) -> List[Dict[str, Any]]:
+    _ensure_audio_table(conn)
     rows = conn.execute(
-        "SELECT * FROM transcripts WHERE session_id=? ORDER BY turn_index",
+        "SELECT t.*, a.audio_id, a.mime_type AS audio_mime, a.size_bytes AS audio_size_bytes"
+        " FROM transcripts t"
+        " LEFT JOIN audio_recordings a ON a.transcript_id = t.transcript_id"
+        " WHERE t.session_id=? ORDER BY t.turn_index",
         (session_id,),
     ).fetchall()
     out = _rows_to_dicts(rows)
