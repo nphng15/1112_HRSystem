@@ -12,6 +12,8 @@ import {
 } from "@/lib/api";
 import type { InterviewSession, AnswerResult } from "@/lib/types";
 
+import VideoAnswer from "@/components/VideoAnswer";
+
 interface ChatMsg {
   speaker: "agent" | "candidate";
   content: string;
@@ -56,6 +58,8 @@ export default function InterviewRoomPage() {
   } | null>(null);
 
   const isVoiceMode = sess?.mode === "voice";
+  const [videoBusy, setVideoBusy] = useState(false);
+  const [micRequest, setMicRequest] = useState(false);
 
   const clearPendingAudio = useCallback(() => {
     setPendingAudio((prev) => {
@@ -210,6 +214,7 @@ export default function InterviewRoomPage() {
     }
 
     try {
+      setMicRequest(true);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const preferredMime =
         typeof MediaRecorder !== "undefined" &&
@@ -292,6 +297,8 @@ export default function InterviewRoomPage() {
       }
     } catch {
       setErr("Không thể truy cập Microphone trên thiết bị của bạn.");
+    } finally {
+      setMicRequest(false);
     }
   }
 
@@ -408,6 +415,15 @@ export default function InterviewRoomPage() {
             </div>
           ) : isVoiceMode ? (
             <div className="space-y-3">
+              {!micRequest && !recording && !sending && !pendingAudio && !transcribing && (
+                <VideoAnswer key={session_id} sessionId={session_id} language={sttLang}
+                  onBusy={setVideoBusy}
+                  onAnswer={(text, result) => {
+                    setErr("");
+                    setMsgs(m => [...m, {speaker: "candidate", content: text}]);
+                    handleResult(result);
+                  }} />
+              )}
               {(pendingAudio || transcribing) && (
                 <div className="rounded-md border border-teal/30 bg-ink/80 p-3 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between gap-3">
@@ -477,7 +493,7 @@ export default function InterviewRoomPage() {
                   aria-label="Ngôn ngữ nhận diện giọng nói"
                   value={sttLang}
                   onChange={(e) => setSttLang(e.target.value as any)}
-                  disabled={recording || sending || transcribing}
+                  disabled={videoBusy || micRequest || recording || sending || transcribing}
                   className="h-10 w-16 px-1.5 rounded-md border border-edge bg-ink text-slate-200 text-[11px] font-mono shrink-0 focus:outline-none focus:border-accent"
                   title="Ngôn ngữ STT (Whisper)"
                 >
@@ -489,7 +505,7 @@ export default function InterviewRoomPage() {
                 <button
                   type="button"
                   onClick={toggleMic}
-                  disabled={sending || transcribing}
+                  disabled={videoBusy || micRequest || sending || transcribing}
                   className={`h-10 px-4 rounded-md flex items-center justify-center gap-2 text-xs font-medium transition-all duration-150 shrink-0 ${
                     recording
                       ? "bg-danger text-white animate-pulse shadow-md shadow-danger/30"

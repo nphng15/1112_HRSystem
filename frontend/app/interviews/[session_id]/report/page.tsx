@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
+  getConfidence,
+  type VideoScore,
   getEvaluation,
   getFusion,
   overrideScore,
@@ -32,6 +34,23 @@ export default function ReportPage() {
   const [oReason, setOReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [confidence, setConfidence] = useState<Record<string, VideoScore>>({});
+  useEffect(() => {
+    let active = true;
+    let timer: number;
+    async function update() {
+      try {
+        const rows = await getConfidence(session_id);
+        if (!active) return;
+        setConfidence(Object.fromEntries(rows.map(row => [row.transcript_id, row])));
+        if (rows.some(row => row.status === "pending")) timer = window.setTimeout(update, 3000);
+      } catch {
+        if (active) setConfidence({});
+      }
+    }
+    update();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [session_id]);
 
   useEffect(() => {
     if (!session_id) return;
@@ -377,6 +396,12 @@ export default function ReportPage() {
                     {t.content}
                   </div>
 
+                  {confidence[t.transcript_id] && (
+                    <div className="text-xs text-slate-300">
+                      Độ tự tin trong video (thử nghiệm): {confidenceLabel(confidence[t.transcript_id])}
+                      <p className="text-slate-400">Chỉ phản ánh biểu hiện trong lượt này. Không tính vào điểm tuyển dụng.</p>
+                    </div>
+                  )}
                   {t.audio_id && (
                     <div className="pt-1.5">
                       <audio
@@ -517,4 +542,10 @@ export default function ReportPage() {
 
 function formatNum(x: any) {
   return x == null ? "—" : Number(x).toFixed(3);
+}
+
+function confidenceLabel(row: VideoScore) {
+  if (row.status === "pending") return "Đang xử lý…";
+  if (row.status !== "ready" || row.score == null) return "Không có kết quả";
+  return (row.score >= 1.5 ? "Cao tương đối" : "Thấp tương đối") + " (" + row.score.toLocaleString("vi-VN") + "/3)";
 }

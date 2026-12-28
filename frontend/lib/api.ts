@@ -302,3 +302,18 @@ export const getExportJson = (sessionId: string) =>
 
 export const getExportMd = (sessionId: string) =>
   fetch(`${BASE}/evaluations/${sessionId}/export?fmt=md`).then((r) => r.text());
+
+export interface VideoScore {
+  transcript_id: string;
+  status: "pending" | "ready" | "unavailable";
+  score: number | null;
+}
+
+export const getConfidence = (session: string) =>
+  req<VideoScore[]>(`/interview/${session}/confidence`);
+
+export const submitVideo = (session: string, clip: Blob, language: string) =>
+  req<{text: string; answer_result: AnswerResult | null}>(
+    `/interview/${session}/video${language === "auto" ? "" : "?language=" + language}`,
+    {method: "POST", headers: {"Content-Type": "video/webm"}, body: clip}
+  );
