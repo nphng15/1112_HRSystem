@@ -10,6 +10,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 import pandas as pd
@@ -673,10 +674,13 @@ def start_interview(body: InterviewStartIn):
 
 
 def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
-                    body: Optional[AnswerIn] = None) -> Dict[str, Any]:
+                    body: Optional[AnswerIn] = None,
+                    audio_bytes: Optional[bytes] = None,
+                    audio_mime: str = "audio/webm",
+                    audio_duration_ms: Optional[int] = None) -> Dict[str, Any]:
     """
-    Nạp câu trả lời vào engine -> persist transcript/evaluation/session status.
-    Dùng chung cho submit_answer (text) và submit_audio (STT->text).
+    Nạp câu trả lời vào engine -> persist transcript/audio_recording/evaluation/session status.
+    Dùng chung cho submit_answer (text) và submit_audio (STT->text + lưu voice raw vào DB).
     MUST be called under sess["lock"] để tránh race khi audio+text cùng session.
     """
     st = sess["state"]
@@ -695,6 +699,12 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
                 conn, session_id, last_cand["turn_index"], "candidate", text,
                 injection_flag=last_cand.get("injection_flag", False),
                 injection_reason=last_cand.get("injection_reason", ""))
+            result["transcript_id"] = tid
+            if audio_bytes:
+                aid = dbx.insert_audio_recording(
+                    conn, session_id, tid, audio_bytes,
+                    mime_type=audio_mime, duration_ms=audio_duration_ms)
+                result["audio_id"] = aid
             if last_cand.get("scores") and not last_cand.get("injection_flag"):
                 dbx.insert_evaluation(conn, session_id, tid, last_cand["scores"])
 
@@ -709,20 +719,6 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
             dbx.insert_evaluation(conn, session_id, None,
                                   {"s_interview": st.get("s_interview", 0.0),
                                    "rationale": "session aggregate"})
-        if body.duration_ms is not None or body.paste_used:
-            flags = []
-            wc = body.word_count or len(body.text.split())
-            wpm = wc / (body.duration_ms / 60000.0) if body.duration_ms else None
-            if body.paste_used:
-                flags.append("paste")
-            if wpm and wpm > 120:         
-                flags.append("fast_typing")
-            if flags:
-                dbx.insert_audit(conn, session_id=session_id, actor="system",
-                                 action="anti_cheat",
-                                 payload={"flags": flags, "wpm": round(wpm or 0, 1),
-                                          "word_count": wc,
-                                          "duration_ms": body.duration_ms})
         elif result["flagged"]:
             sess["flag_count"] = sess.get("flag_count", 0) + 1
             ftype = (last_cand or {}).get("injection_reason", "")
@@ -730,13 +726,14 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
                 dbx.update_session_status(conn, session_id, "flagged")
             else:
                 dbx.update_session_status(conn, session_id, "active")
+
         cheat_flags: List[str] = []
         if body is not None and (body.duration_ms is not None or body.paste_used):
             wc = body.word_count or len(text.split())
             wpm = wc / (body.duration_ms / 60000.0) if body.duration_ms else None
             if body.paste_used:
                 cheat_flags.append("paste")
-            if wpm and wpm > 120:          
+            if wpm and wpm > 120:
                 cheat_flags.append("fast_typing")
             if cheat_flags:
                 st.setdefault("flags", []).append(f"anti_cheat:{','.join(cheat_flags)}")
@@ -760,28 +757,84 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
 @app.post("/api/v1/interview/{session_id}/answer")
 async def submit_answer(session_id: str, body: AnswerIn):
     sess = _session_or_404(session_id)
+    if sess.get("mode") == "voice":
+        raise HTTPException(400, "Phiên phỏng vấn Voice chỉ chấp nhận trả lời bằng giọng nói.")
     async with sess["lock"]:
         return await run_in_threadpool(_process_answer, session_id, sess, body.text, body)
 
 
-@app.post("/api/v1/interview/{session_id}/audio")
-async def submit_audio(session_id: str, file: UploadFile = File(...)):
-    """
-    Nhận audio chunk -> STT -> trả text -> đẩy qua pipeline trả lời.
-    STT chạy trong threadpool (blocking), state mutate dưới per-session lock.
-    Nếu STT offline -> 501 để FE fallback text-input.
-    """
-    sess = _session_or_404(session_id)
+@app.post("/api/v1/interview/{session_id}/transcribe")
+async def transcribe_audio_only(
+    session_id: str,
+    file: UploadFile = File(...),
+    language: Optional[str] = Form(None),
+):
+    """Chỉ phiên âm voice -> text để ứng viên xem và chỉnh sửa trước khi bấm Gửi."""
+    _session_or_404(session_id)
     if not _stt.available():
         raise HTTPException(501, "STT backend unavailable (faster-whisper/model missing)")
     audio = await file.read()
-    text = await run_in_threadpool(_stt.transcribe, audio)
-    if not text.strip():
-        return {"text": "", "answer_result": None,
-                "note": "no speech detected"}
+    if not audio:
+        raise HTTPException(400, "empty audio file")
+    text = await run_in_threadpool(_stt.transcribe, audio, 16000, language, None)
+    return {"text": text}
+
+
+@app.post("/api/v1/interview/{session_id}/audio")
+async def submit_audio(
+    session_id: str,
+    file: UploadFile = File(...),
+    text: Optional[str] = Form(None),
+    duration_ms: Optional[int] = Form(None),
+    language: Optional[str] = Form(None),
+):
+    """
+    Nhận file voice raw (+ tùy chọn transcript `text` ứng viên đã kiểm tra/chỉnh sửa).
+    Nếu `text` chưa truyền thì tự STT bằng faster-whisper (không chèn initial_prompt).
+    Lưu cả transcript và voice raw (BLOB) vào SQLite DB rồi chạy pipeline chấm điểm & hỏi tiếp.
+    """
+    sess = _session_or_404(session_id)
+    audio = await file.read()
+    if not audio:
+        raise HTTPException(400, "empty audio file")
+    mime_type = (file.content_type or "audio/webm").split(";")[0].strip() or "audio/webm"
+
+    final_text = (text or "").strip()
+    if not final_text:
+        if not _stt.available():
+            raise HTTPException(501, "STT backend unavailable (faster-whisper/model missing)")
+        final_text = await run_in_threadpool(_stt.transcribe, audio, 16000, language, None)
+
+    if not final_text.strip():
+        return {"text": "", "audio_id": None, "transcript_id": None,
+                "answer_result": None, "note": "no speech detected"}
     async with sess["lock"]:
-        result = await run_in_threadpool(_process_answer, session_id, sess, text)
-    return {"text": text, "answer_result": result}
+        result = await run_in_threadpool(
+            _process_answer, session_id, sess, final_text, None, audio, mime_type, duration_ms
+        )
+    return {
+        "text": final_text,
+        "audio_id": result.get("audio_id"),
+        "transcript_id": result.get("transcript_id"),
+        "answer_result": result,
+    }
+
+
+@app.get("/api/v1/interview/audio/{audio_id}")
+def get_interview_audio(audio_id: str):
+    """Phát lại bản ghi âm voice raw đã lưu trong SQLite."""
+    with dbx.get_conn() as conn:
+        rec = dbx.get_audio_recording(conn, audio_id)
+    if not rec or not rec.get("audio_blob"):
+        raise HTTPException(404, "audio recording not found")
+    return Response(
+        content=bytes(rec["audio_blob"]),
+        media_type=rec.get("mime_type") or "audio/webm",
+        headers={
+            "Accept-Ranges": "bytes",
+            "Content-Disposition": f'inline; filename="voice_{audio_id[:8]}.webm"',
+        },
+    )
 
 
 @app.get("/api/v1/interview/{session_id}/transcript")

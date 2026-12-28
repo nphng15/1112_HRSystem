@@ -53,8 +53,18 @@ class InterviewEngine:
             turn["scores"] = {"s_interview": 0.0}
             turn["rationale"] = f"flagged:{verdict['type']} — {verdict['reason']}"
         else:
-            sc = self.evaluator.score(last_q.get("content", ""), answer,
-                                      state.get("jd_skills") or [])
+            prev_turns = transcript[-3:-1] if len(transcript) >= 2 else []
+            prev_ctx = "\n".join(
+                f"{'Interviewer' if t.get('speaker') == 'agent' else 'Candidate'}: {t.get('content', '')}"
+                for t in prev_turns
+            )
+            sc = self.evaluator.score(
+                last_q.get("content", ""),
+                answer,
+                state.get("jd_skills") or [],
+                seniority=state.get("seniority", "mid"),
+                prev_context=prev_ctx,
+            )
             turn["scores"] = sc
             turn["rationale"] = sc.get("rationale", "")
 

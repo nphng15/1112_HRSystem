@@ -42,9 +42,10 @@ class _OpenAICompat:
         except Exception:
             return []
 
-    def chat(self, system: str, user: str, temperature: float, max_tokens: int) -> str:
+    def chat(self, system: str, user: str, temperature: float, max_tokens: int,
+             json_mode: bool = False) -> str:
         try:
-            body = json.dumps({
+            payload = {
                 "model": self.model,
                 "messages": [
                     {"role": "system", "content": system},
@@ -52,7 +53,10 @@ class _OpenAICompat:
                 ],
                 "temperature": temperature,
                 "max_tokens": max_tokens,
-            }).encode()
+            }
+            if json_mode:
+                payload["response_format"] = {"type": "json_object"}
+            body = json.dumps(payload).encode()
             req = urllib.request.Request(
                 f"{self.base_url}/chat/completions", data=body,
                 headers=self._headers())
@@ -60,6 +64,8 @@ class _OpenAICompat:
                 data = json.loads(r.read())
             return (data["choices"][0]["message"]["content"] or "").strip()
         except Exception:
+            if json_mode:
+                return self.chat(system, user, temperature, max_tokens, json_mode=False)
             return ""
 
     def _headers(self):
@@ -91,15 +97,19 @@ class _Gemini:
         except Exception:
             return [self.model]
 
-    def chat(self, system: str, user: str, temperature: float, max_tokens: int) -> str:
+    def chat(self, system: str, user: str, temperature: float, max_tokens: int,
+             json_mode: bool = False) -> str:
         try:
+            gen_cfg = {
+                "temperature": temperature,
+                "maxOutputTokens": max_tokens,
+            }
+            if json_mode:
+                gen_cfg["responseMimeType"] = "application/json"
             body = json.dumps({
                 "systemInstruction": {"parts": [{"text": system}]},
                 "contents": [{"role": "user", "parts": [{"text": user}]}],
-                "generationConfig": {
-                    "temperature": temperature,
-                    "maxOutputTokens": max_tokens,
-                },
+                "generationConfig": gen_cfg,
             }).encode()
             url = f"{self.base}/models/{self.model}:generateContent?key={self.api_key}"
             req = urllib.request.Request(url, data=body,
@@ -200,7 +210,7 @@ class LLM:
 
     # ------------------------------------------------------------------ call
     def chat(self, system: str, user: str, temperature: Optional[float] = None,
-             max_tokens: Optional[int] = None) -> str:
+             max_tokens: Optional[int] = None, json_mode: bool = False) -> str:
         """
         Gọi LLM với system + user prompt. Trả chuỗi text.
         Nếu provider offline -> trả "" (caller tự fallback rule-based).
@@ -211,15 +221,18 @@ class LLM:
             return ""
         try:
             if self.provider == "ollama":
-                resp = self._client.chat(
-                    model=self.model,
-                    messages=[{"role": "system", "content": system},
-                              {"role": "user", "content": user}],
-                    options={"temperature": temp, "num_predict": mtok},
-                )
+                kwargs = {
+                    "model": self.model,
+                    "messages": [{"role": "system", "content": system},
+                                 {"role": "user", "content": user}],
+                    "options": {"temperature": temp, "num_predict": mtok},
+                }
+                if json_mode:
+                    kwargs["format"] = "json"
+                resp = self._client.chat(**kwargs)
                 return (resp.get("message", {}).get("content") or "").strip()
             # openai-compat & gemini cùng signature
-            return self._client.chat(system, user, temp, mtok)
+            return self._client.chat(system, user, temp, mtok, json_mode=json_mode)
         except Exception:
             return ""
 

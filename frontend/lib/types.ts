@@ -79,6 +79,9 @@ export interface Transcript {
   injection_reason?: string;
   created_at: string;
   scores?: Record<string, number> | null;
+  audio_id?: string | null;
+  audio_mime?: string | null;
+  audio_size_bytes?: number | null;
 }
 
 export interface Evaluation {

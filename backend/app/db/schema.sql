@@ -123,6 +123,21 @@ CREATE TABLE IF NOT EXISTS transcripts (
 CREATE INDEX IF NOT EXISTS idx_transcripts_session ON transcripts(session_id, turn_index);
 
 -- ---------------------------------------------------------------------------
+-- audio_recordings: luu ban ghi am voice raw gan voi tung luot transcript
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS audio_recordings (
+    audio_id         TEXT PRIMARY KEY,               -- uuid
+    session_id       TEXT NOT NULL REFERENCES interview_sessions(session_id) ON DELETE CASCADE,
+    transcript_id    TEXT NOT NULL UNIQUE REFERENCES transcripts(transcript_id) ON DELETE CASCADE,
+    mime_type        TEXT NOT NULL DEFAULT 'audio/webm',
+    audio_blob       BLOB NOT NULL,
+    size_bytes       INTEGER NOT NULL,
+    duration_ms      INTEGER,
+    created_at       TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_audio_session ON audio_recordings(session_id);
+
+-- ---------------------------------------------------------------------------
 -- evaluations: cham diem cua Evaluator Agent (4 tieu chi) — per-turn + session agg
 -- transcript_id NULL nghia la ban ghi tong hop session.
 -- ---------------------------------------------------------------------------

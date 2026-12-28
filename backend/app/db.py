@@ -130,12 +130,41 @@ def list_candidates(conn: sqlite3.Connection,
     return _rows_to_dicts(rows)
 
 
+<<<<<<< Updated upstream
 def clear_database(conn: sqlite3.Connection) -> Dict[str, int]:
     """Xóa sạch toàn bộ dữ liệu trong 9 bảng, giữ nguyên schema."""
+=======
+def _ensure_audio_table(conn: sqlite3.Connection) -> None:
+    """Tạo bảng audio_recordings cho DB cũ nếu chưa có (không mất dữ liệu)."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS audio_recordings (
+            audio_id       TEXT PRIMARY KEY,
+            session_id     TEXT NOT NULL REFERENCES interview_sessions(session_id) ON DELETE CASCADE,
+            transcript_id  TEXT NOT NULL UNIQUE REFERENCES transcripts(transcript_id) ON DELETE CASCADE,
+            mime_type      TEXT NOT NULL DEFAULT 'audio/webm',
+            audio_blob     BLOB NOT NULL,
+            size_bytes     INTEGER NOT NULL,
+            duration_ms    INTEGER,
+            created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_audio_session ON audio_recordings(session_id)")
+
+
+def clear_database(conn: sqlite3.Connection) -> Dict[str, int]:
+    """Xóa sạch toàn bộ dữ liệu trong các bảng, giữ nguyên schema."""
+    _ensure_audio_table(conn)
+>>>>>>> Stashed changes
     tables = (
         "audit_logs",
         "fusion_results",
         "evaluations",
+<<<<<<< Updated upstream
+=======
+        "audio_recordings",
+>>>>>>> Stashed changes
         "transcripts",
         "interview_sessions",
         "screening_results",
@@ -348,9 +377,42 @@ def list_sessions(conn: sqlite3.Connection,
     return out
 
 
+def insert_audio_recording(
+    conn: sqlite3.Connection,
+    session_id: str,
+    transcript_id: str,
+    audio_blob: bytes,
+    mime_type: str = "audio/webm",
+    duration_ms: Optional[int] = None,
+) -> str:
+    _ensure_audio_table(conn)
+    aid = _new_id()
+    conn.execute(
+        "INSERT INTO audio_recordings (audio_id, session_id, transcript_id,"
+        " mime_type, audio_blob, size_bytes, duration_ms) VALUES (?,?,?,?,?,?,?)",
+        (aid, session_id, transcript_id, mime_type or "audio/webm",
+         sqlite3.Binary(audio_blob), len(audio_blob), duration_ms),
+    )
+    return aid
+
+
+def get_audio_recording(conn: sqlite3.Connection, audio_id: str) -> Optional[Dict[str, Any]]:
+    _ensure_audio_table(conn)
+    row = conn.execute(
+        "SELECT audio_id, session_id, transcript_id, mime_type, audio_blob,"
+        " size_bytes, duration_ms, created_at FROM audio_recordings WHERE audio_id=?",
+        (audio_id,),
+    ).fetchone()
+    return _row_to_dict(row)
+
+
 def list_transcripts(conn: sqlite3.Connection, session_id: str) -> List[Dict[str, Any]]:
+    _ensure_audio_table(conn)
     rows = conn.execute(
-        "SELECT * FROM transcripts WHERE session_id=? ORDER BY turn_index",
+        "SELECT t.*, a.audio_id, a.mime_type AS audio_mime, a.size_bytes AS audio_size_bytes"
+        " FROM transcripts t"
+        " LEFT JOIN audio_recordings a ON a.transcript_id = t.transcript_id"
+        " WHERE t.session_id=? ORDER BY t.turn_index",
         (session_id,),
     ).fetchall()
     out = _rows_to_dicts(rows)

@@ -7,6 +7,7 @@ import {
   getFusion,
   overrideScore,
   getExportMd,
+  getAudioUrl,
 } from "@/lib/api";
 import type {
   Transcript,
@@ -354,6 +355,11 @@ export default function ReportPage() {
                         {t.speaker === "agent" ? "INTERVIEWER" : "CANDIDATE"}
                       </span>
                       <span className="text-slate-500">#{t.turn_index}</span>
+                      {t.audio_id && (
+                        <span className="badge bg-teal-muted border border-teal/30 text-teal-light text-[9px]">
+                          VOICE
+                        </span>
+                      )}
                     </div>
 
                     {t.injection_flag && (
@@ -370,6 +376,17 @@ export default function ReportPage() {
                   >
                     {t.content}
                   </div>
+
+                  {t.audio_id && (
+                    <div className="pt-1.5">
+                      <audio
+                        controls
+                        preload="metadata"
+                        src={getAudioUrl(t.audio_id)}
+                        className="w-full h-8 max-w-sm"
+                      />
+                    </div>
+                  )}
                 </div>
               ))
             )}

@@ -139,18 +139,30 @@ class InterviewerAgent:
         )
 
     def _fallback_question(self, state: InterviewState) -> str:
-        """Sinh câu hỏi theo template khi LLM offline — B: ưu tiên must_have trước."""
+        """Sinh câu hỏi theo template khi LLM offline — lọc bỏ câu văn dài/non-skill."""
         asked = set()
         for t in state.get("transcript", []):
             if t.get("speaker") == "agent":
                 for s in (state.get("jd_skills") or []):
                     if s.lower() in t.get("content", "").lower():
                         asked.add(s.lower())
+<<<<<<< Updated upstream
+=======
+
+        def _is_clean_skill(s: str) -> bool:
+            s = (s or "").strip()
+            if not s or len(s.split()) > 5 or len(s) > 40:
+                return False
+            # Tránh chèn câu tiếng Việt dài vào template tiếng Anh
+            return s.isascii()
+
+>>>>>>> Stashed changes
         ordered = (state.get("must_have") or []) + \
                   [s for s in (state.get("jd_skills") or [])
                    if s not in (state.get("must_have") or [])] + \
                   (state.get("nice_to_have") or [])
-        pool = [s for s in ordered if s.lower() not in asked] or ordered or ["the role"]
+        clean_ordered = [s.strip() for s in ordered if _is_clean_skill(s)]
+        pool = [s for s in clean_ordered if s.lower() not in asked] or clean_ordered or ["your technical experience"]
         skill = random.choice(pool)
         tmpl = random.choice(_OPEN_TEMPLATES)
         return tmpl.format(skill=skill)
@@ -184,6 +196,7 @@ class InterviewerAgent:
                 history=_history_text(transcript, last_n=6),
                 eval_feedback=_format_eval_feedback(last_ans),
                 strategy_directive=directive,
+<<<<<<< Updated upstream
             )
             out = self.llm.chat(
                 prompt,
@@ -196,6 +209,21 @@ class InterviewerAgent:
                 q = next((ln for ln in lines if "?" in ln), lines[-1] if lines else "")
                 if q:
                     return q
+=======
+            )
+            for _attempt in range(2):
+                out = self.llm.chat(
+                    prompt,
+                    "Output ONLY the single interview question in English (no preamble like 'Okay, let's start').",
+                    temperature=0.55,
+                    max_tokens=140,
+                )
+                if out:
+                    lines = [ln.strip().lstrip("0123456789. )-:").strip("\"' ") for ln in out.splitlines() if ln.strip()]
+                    q = next((ln for ln in lines if "?" in ln), lines[-1] if lines else "")
+                    if q:
+                        return q
+>>>>>>> Stashed changes
         return self._fallback_question(state)
 
 

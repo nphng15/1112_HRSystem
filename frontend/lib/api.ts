@@ -141,11 +141,54 @@ export const submitAnswer = (sessionId: string, text: string,
   req<AnswerResult>(`/interview/${sessionId}/answer`,
     { method: "POST", body: JSON.stringify({ text, ...(meta || {}) }) });
 
-export async function submitAudio(sessionId: string, blob: Blob): Promise<{
-  text: string; answer_result: AnswerResult | null; note?: string;
+export const getAudioUrl = (audioId: string) =>
+  `${BASE}/interview/audio/${encodeURIComponent(audioId)}`;
+
+function _audioExt(blob: Blob): string {
+  return blob.type.includes("ogg")
+    ? "ogg"
+    : blob.type.includes("mp4")
+    ? "mp4"
+    : blob.type.includes("wav")
+    ? "wav"
+    : "webm";
+}
+
+export async function transcribeAudio(
+  sessionId: string,
+  blob: Blob,
+  language?: string
+): Promise<{ text: string }> {
+  const fd = new FormData();
+  fd.append("file", blob, `voice.${_audioExt(blob)}`);
+  if (language && language !== "auto") fd.append("language", language);
+  const res = await fetch(`${BASE}/interview/${sessionId}/transcribe`, {
+    method: "POST",
+    body: fd,
+  });
+  if (res.status === 501) throw new Error("STT offline");
+  if (!res.ok) throw new Error((await res.json()).detail || `transcribe ${res.status}`);
+  return res.json();
+}
+
+export async function submitAudio(
+  sessionId: string,
+  blob: Blob,
+  durationMs?: number,
+  language?: string,
+  text?: string
+): Promise<{
+  text: string;
+  audio_id?: string | null;
+  transcript_id?: string | null;
+  answer_result: AnswerResult | null;
+  note?: string;
 }> {
   const fd = new FormData();
-  fd.append("file", blob, "answer.wav");
+  fd.append("file", blob, `answer.${_audioExt(blob)}`);
+  if (text && text.trim()) fd.append("text", text.trim());
+  if (durationMs != null) fd.append("duration_ms", String(Math.round(durationMs)));
+  if (language && language !== "auto") fd.append("language", language);
   const res = await fetch(`${BASE}/interview/${sessionId}/audio`,
     { method: "POST", body: fd });
   if (res.status === 501) throw new Error("STT offline");
