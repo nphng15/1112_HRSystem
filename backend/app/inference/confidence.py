@@ -95,3 +95,8 @@ def score(path: str, transcript: str) -> float:
         x = features.loc[:, bundle["columns"].tolist()].to_numpy(dtype=float)
         level = int(audio_levels(bundle, x)[0])
     return fuse(visual_level(root, path, transcript), level)
+
+
+if __name__ == "__main__":
+    import sys
+    print(score(sys.argv[1], sys.stdin.buffer.read().decode("utf-8")))

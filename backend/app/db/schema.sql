@@ -189,3 +189,9 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_session ON audit_logs(session_id);
 CREATE INDEX IF NOT EXISTS idx_audit_action  ON audit_logs(action);
+
+CREATE TABLE IF NOT EXISTS video_confidence (
+    transcript_id TEXT PRIMARY KEY REFERENCES transcripts(transcript_id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK(status IN ('pending','ready','unavailable')),
+    score REAL CHECK(score BETWEEN 0 AND 3)
+);

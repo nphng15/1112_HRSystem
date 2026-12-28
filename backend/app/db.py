@@ -503,3 +503,12 @@ def list_audit_for_session(conn: sqlite3.Connection, session_id: str
     for r in out:
         r["payload"] = _json_loads(r.get("payload"))
     return out
+
+
+def ensure_confidence(conn):
+    # Upgrade pre-video databases without running the entire schema.
+    conn.execute("""CREATE TABLE IF NOT EXISTS video_confidence (
+    transcript_id TEXT PRIMARY KEY REFERENCES transcripts(transcript_id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK(status IN ('pending','ready','unavailable')),
+    score REAL CHECK(score BETWEEN 0 AND 3)
+);""")

@@ -36,7 +36,19 @@ from backend.app.inference.stt_service import STTService
 # =====================================================================
 # App & shared resources (lazy singletons — nạp 1 lần, dùng chung)
 # =====================================================================
-app = FastAPI(title="HR System — Smart Recruitment API", version="0.4.0")
+from contextlib import asynccontextmanager
+from fastapi import Request
+from backend.app.agents import confidence_worker
+from backend.app.inference import interview_video
+
+
+@asynccontextmanager
+async def lifespan(app):
+    confidence_worker.recover()
+    yield
+
+
+app = FastAPI(title="HR System — Smart Recruitment API", version="0.4.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -818,6 +830,48 @@ async def submit_audio(
         "transcript_id": result.get("transcript_id"),
         "answer_result": result,
     }
+
+
+@app.post("/api/v1/interview/{session_id}/video")
+async def submit_video(session_id: str, request: Request, language: Optional[str] = None):
+    sess = _session_or_404(session_id)
+    if sess.get("mode") != "voice":
+        raise HTTPException(400, "Video chỉ dùng trong phiên phỏng vấn giọng nói.")
+    if language not in (None, "en", "vi"):
+        raise HTTPException(422, "Ngôn ngữ không hỗ trợ.")
+    path = interview_video.new_path()
+    submitted = False
+    try:
+        await asyncio.wait_for(interview_video.receive(request, path), timeout=90)
+        signal = await run_in_threadpool(interview_video.decode, path)
+        if not await run_in_threadpool(_stt.available):
+            raise HTTPException(503, "Chưa bật nhận diện giọng nói.")
+        text = await run_in_threadpool(_stt.transcribe, signal, 16000, language, None)
+        if not text.strip():
+            return {"text": "", "transcript_id": None, "answer_result": None}
+        async with sess["lock"]:
+            result = await run_in_threadpool(_process_answer, session_id, sess, text)
+            tid = result.get("transcript_id")
+            if tid:
+                confidence_worker.enqueue(session_id, tid, str(path), text)
+                submitted = True
+        return {"text": text, "transcript_id": tid, "answer_result": result}
+    except asyncio.TimeoutError:
+        raise HTTPException(408, "Tải video quá thời gian.")
+    finally:
+        if not submitted:
+            interview_video.cleanup(path)
+
+
+@app.get("/api/v1/interview/{session_id}/confidence")
+def list_confidence(session_id: str):
+    with dbx.get_conn() as conn:
+        dbx.ensure_confidence(conn)
+        return [dict(row) for row in conn.execute("""
+            SELECT v.transcript_id, v.status, v.score FROM video_confidence v
+            JOIN transcripts t ON t.transcript_id=v.transcript_id
+            WHERE t.session_id=? ORDER BY t.turn_index
+        """, (session_id,))]
 
 
 @app.get("/api/v1/interview/audio/{audio_id}")
