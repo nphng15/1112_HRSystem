@@ -51,6 +51,15 @@ def frames(path):
     return [sampled[i] for i in indices]
 
 
+def training_attention():
+    """Attention used to train and evaluate E2. T4 runs out of memory without it."""
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+    from transformers.integrations import sdpa_attention
+
+    sdpa_attention.use_gqa_in_sdpa = lambda *args, **kwargs: False
+    return sdpa_kernel([SDPBackend.EFFICIENT_ATTENTION])
+
+
 def visual_level(root, path, transcript):
     import torch
     from peft import PeftModel
@@ -74,7 +83,7 @@ def visual_level(root, path, transcript):
         [{"role": "user", "content": content}], tokenize=True,
         add_generation_prompt=True, return_dict=True, return_tensors="pt"
     ).to("cuda")
-    with torch.inference_mode():
+    with torch.inference_mode(), training_attention():
         result = model.generate(**inputs, max_new_tokens=64, do_sample=False)
     text = processor.decode(result[0, inputs["input_ids"].shape[1]:], skip_special_tokens=True)
     level = json.loads(text)["confidence_score"]["score"]

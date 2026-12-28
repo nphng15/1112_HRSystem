@@ -1,6 +1,7 @@
 import os
 import sys
 import asyncio
+import copy
 import tempfile
 from typing import Optional, List, Dict, Any
 
@@ -44,8 +45,9 @@ from backend.app.inference import interview_video
 
 @asynccontextmanager
 async def lifespan(app):
-    confidence_worker.recover()
+    await run_in_threadpool(confidence_worker.start)
     yield
+    await run_in_threadpool(confidence_worker.stop)
 
 
 app = FastAPI(title="HR System — Smart Recruitment API", version="0.4.0", lifespan=lifespan)
@@ -833,16 +835,26 @@ async def submit_audio(
 
 
 @app.post("/api/v1/interview/{session_id}/video")
-async def submit_video(session_id: str, request: Request, language: Optional[str] = None):
+async def submit_video(session_id: str, request: Request, question: int,
+                       language: Optional[str] = None):
+    """`question`: số câu hỏi ứng viên đang thấy. Lệch với phiên -> 409, không chấm lại."""
     sess = _session_or_404(session_id)
     if sess.get("mode") != "voice":
         raise HTTPException(400, "Video chỉ dùng trong phiên phỏng vấn giọng nói.")
     if language not in (None, "en", "vi"):
         raise HTTPException(422, "Ngôn ngữ không hỗ trợ.")
+
+    def require_current():
+        state = sess["state"]
+        asked = sum(t.get("speaker") == "agent" for t in state["transcript"])
+        if state.get("done") or asked != question:
+            raise HTTPException(409, "Câu hỏi này đã có câu trả lời.")
+
     path = interview_video.new_path()
     submitted = False
     try:
         await asyncio.wait_for(interview_video.receive(request, path), timeout=90)
+        require_current()
         signal = await run_in_threadpool(interview_video.decode, path)
         if not await run_in_threadpool(_stt.available):
             raise HTTPException(503, "Chưa bật nhận diện giọng nói.")
@@ -850,11 +862,18 @@ async def submit_video(session_id: str, request: Request, language: Optional[str
         if not text.strip():
             return {"text": "", "transcript_id": None, "answer_result": None}
         async with sess["lock"]:
-            result = await run_in_threadpool(_process_answer, session_id, sess, text)
-            tid = result.get("transcript_id")
-            if tid:
-                confidence_worker.enqueue(session_id, tid, str(path), text)
-                submitted = True
+            require_current()
+            before = copy.deepcopy(sess["state"])
+            try:
+                result = await run_in_threadpool(_process_answer, session_id, sess, text)
+            except Exception:
+                # DB đã rollback; trả state về câu hỏi cũ để ứng viên gửi lại được.
+                sess["state"] = before
+                raise
+        tid = result.get("transcript_id")
+        if tid:
+            submitted = True
+            await run_in_threadpool(confidence_worker.enqueue, session_id, tid, str(path), text)
         return {"text": text, "transcript_id": tid, "answer_result": result}
     except asyncio.TimeoutError:
         raise HTTPException(408, "Tải video quá thời gian.")
@@ -865,13 +884,19 @@ async def submit_video(session_id: str, request: Request, language: Optional[str
 
 @app.get("/api/v1/interview/{session_id}/confidence")
 def list_confidence(session_id: str):
+    # Đọc active trước DB: kết quả luôn được ghi trước khi lượt rời active.
+    active = set(confidence_worker.active)
     with dbx.get_conn() as conn:
         dbx.ensure_confidence(conn)
-        return [dict(row) for row in conn.execute("""
+        rows = [dict(row) for row in conn.execute("""
             SELECT v.transcript_id, v.status, v.score FROM video_confidence v
             JOIN transcripts t ON t.transcript_id=v.transcript_id
             WHERE t.session_id=? ORDER BY t.turn_index
         """, (session_id,))]
+    for row in rows:
+        if row["status"] == "pending" and row["transcript_id"] not in active:
+            row["status"] = "unavailable"
+    return rows
 
 
 @app.get("/api/v1/interview/audio/{audio_id}")

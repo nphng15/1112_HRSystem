@@ -17,7 +17,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     let msg = `${res.status}`;
     try { msg = (await res.json()).detail || msg; } catch { /* ignore */ }
-    throw new Error(msg);
+    throw Object.assign(new Error(msg), { status: res.status });
   }
   return res.json();
 }
@@ -312,8 +312,8 @@ export interface VideoScore {
 export const getConfidence = (session: string) =>
   req<VideoScore[]>(`/interview/${session}/confidence`);
 
-export const submitVideo = (session: string, clip: Blob, language: string) =>
+export const submitVideo = (session: string, clip: Blob, language: string, question: number) =>
   req<{text: string; answer_result: AnswerResult | null}>(
-    `/interview/${session}/video${language === "auto" ? "" : "?language=" + language}`,
+    `/interview/${session}/video?question=${question}${language === "auto" ? "" : "&language=" + language}`,
     {method: "POST", headers: {"Content-Type": "video/webm"}, body: clip}
   );

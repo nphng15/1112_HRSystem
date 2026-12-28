@@ -72,7 +72,7 @@ export default function InterviewRoomPage() {
   }, [sess?.mode]);
 
   // Tải transcript và thông tin phiên
-  useEffect(() => {
+  const loadSession = useCallback(() => {
     if (!session_id) return;
     getTranscript(session_id)
       .then((r) => {
@@ -95,6 +95,8 @@ export default function InterviewRoomPage() {
       })
       .catch((e) => setErr(e.message));
   }, [session_id]);
+
+  useEffect(loadSession, [loadSession]);
 
   useEffect(() => {
     if (!recording) {
@@ -417,6 +419,7 @@ export default function InterviewRoomPage() {
             <div className="space-y-3">
               {!micRequest && !recording && !sending && !pendingAudio && !transcribing && (
                 <VideoAnswer key={session_id} sessionId={session_id} language={sttLang}
+                  question={qCount} onStale={loadSession}
                   onBusy={setVideoBusy}
                   onAnswer={(text, result) => {
                     setErr("");

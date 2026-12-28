@@ -7,13 +7,15 @@ type Phase = "idle" | "request" | "preview" | "record" | "review" | "send";
 type Props = {
   sessionId: string;
   language: string;
+  question: number;
   onBusy: (active: boolean) => void;
   onAnswer: (text: string, result: AnswerResult) => void;
+  onStale: () => void;
 };
 
 const limit = 50 * 1024 * 1024;
 
-export default function VideoAnswer({sessionId, language, onBusy, onAnswer}: Props) {
+export default function VideoAnswer({sessionId, language, question, onBusy, onAnswer, onStale}: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
   const [seconds, setSeconds] = useState(0);
@@ -24,6 +26,7 @@ export default function VideoAnswer({sessionId, language, onBusy, onAnswer}: Pro
   const clock = useRef<number>();
   const clip = useRef<Blob>();
   const url = useRef<string>();
+  const target = useRef(question);
 
   function release() {
     window.clearInterval(clock.current);
@@ -92,6 +95,7 @@ export default function VideoAnswer({sessionId, language, onBusy, onAnswer}: Pro
 
   function record() {
     if (!stream.current) return;
+    target.current = question;
     const id = generation.current;
     try {
       const rec = new MediaRecorder(stream.current, {
@@ -136,14 +140,23 @@ export default function VideoAnswer({sessionId, language, onBusy, onAnswer}: Pro
     if (!clip.current || phase !== "review") return;
     const id = generation.current;
     setPhase("send");
+    setError("");
     try {
-      const result = await submitVideo(sessionId, clip.current, language);
+      const result = await submitVideo(sessionId, clip.current, language, target.current);
       if (id !== generation.current) return;
       if (!result.answer_result) return reset("Không nhận diện được lời nói. Vui lòng ghi lại.");
       reset();
       onAnswer(result.text, result.answer_result);
     } catch (e) {
-      if (id === generation.current) reset(e instanceof Error ? e.message : "Không gửi được video.");
+      if (id !== generation.current) return;
+      if ((e as {status?: number}).status === 409) {
+        reset("Câu hỏi này đã được lưu trước đó. Đã tải lại phiên.");
+        onStale();
+        return;
+      }
+      // Keep the clip: the server rejects a duplicate if the first upload was saved.
+      setError(`Không gửi được (${e instanceof Error ? e.message : "lỗi mạng"}). Video vẫn được giữ, bạn có thể gửi lại.`);
+      setPhase("review");
     }
   }
 

@@ -14,3 +14,11 @@ def test_missing_assets(monkeypatch):
     from backend.app.inference.confidence import available
     monkeypatch.delenv("CONFIDENCE_DIR", raising=False)
     assert available() is False
+
+
+def test_attention_matches_training():
+    """E2 was trained and evaluated on T4 with grouped-query SDPA switched off."""
+    from transformers.integrations import sdpa_attention
+    from backend.app.inference.confidence import training_attention
+    with training_attention():
+        assert sdpa_attention.use_gqa_in_sdpa(None, None) is False

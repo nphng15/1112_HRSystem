@@ -1,5 +1,6 @@
 """Temporary per-turn WebM storage. Only the validated PCM goes to STT."""
 import json
+import logging
 import os
 from pathlib import Path
 import shutil
@@ -10,10 +11,12 @@ import numpy as np
 from fastapi import HTTPException
 
 MAX_BYTES = 50 * 1024 * 1024
+log = logging.getLogger(__name__)
 
 
 def temp_root():
-    return Path(os.getenv("HR_VIDEO_TEMP", Path.home() / ".hrsystem" / "video-temp"))
+    root = Path(os.getenv("HR_VIDEO_TEMP") or Path.home() / ".hrsystem" / "video-temp")
+    return root.expanduser().resolve()
 
 
 def new_path():
@@ -24,8 +27,15 @@ def new_path():
 
 def cleanup(path):
     folder = Path(path).parent
-    if folder.parent == temp_root() and folder.name.startswith("turn-"):
-        shutil.rmtree(folder, ignore_errors=True)
+    if folder.parent != temp_root() or not folder.name.startswith("turn-"):
+        log.error("Refused to delete an unexpected video folder")
+        return
+    try:
+        shutil.rmtree(folder)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        log.error("Interview video was not deleted: %s", exc)
 
 
 async def receive(request, path):
@@ -53,6 +63,13 @@ def decode(path):
         if (len(streams) != 2 or len(videos) != 1 or
                 not any(s["codec_name"] == "opus" for s in streams) or
                 videos[0]["width"] * videos[0]["height"] > 1920 * 1080):
+            raise ValueError
+        # out_time follows one stream only, so measure the picture separately.
+        packets = subprocess.run(
+            ["ffprobe", *source, "-select_streams", "v:0",
+             "-show_entries", "packet=pts_time", "-of", "csv=p=0"],
+            check=True, capture_output=True, timeout=20, text=True).stdout.split()
+        if max(float(p.strip(",")) for p in packets if p.strip(",") != "N/A") > 180:
             raise ValueError
         result = subprocess.run([
             "ffmpeg", "-nostdin", "-xerror", "-progress", "pipe:1", "-threads", "2", *source,
