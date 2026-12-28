@@ -33,12 +33,8 @@ RULES:
    - mid    → applied work, debugging, typical design choices
    - senior → system design, tradeoffs, scale, mentoring
    - lead   → architecture decisions, cross-team, strategy
-<<<<<<< Updated upstream
-5. Do NOT score, praise excessively, or lecture — output ONLY the next interview question, nothing else."""
-=======
 5. Always write the interview question in clear English, even if parts of the job description contain other languages.
 6. Do NOT score, praise excessively, or lecture — output ONLY the next interview question, nothing else."""
->>>>>>> Stashed changes
 
 INSPECTOR_PROMPT = """You are a security inspector monitoring a job interview transcript in real time.
 

@@ -130,10 +130,6 @@ def list_candidates(conn: sqlite3.Connection,
     return _rows_to_dicts(rows)
 
 
-<<<<<<< Updated upstream
-def clear_database(conn: sqlite3.Connection) -> Dict[str, int]:
-    """Xóa sạch toàn bộ dữ liệu trong 9 bảng, giữ nguyên schema."""
-=======
 def _ensure_audio_table(conn: sqlite3.Connection) -> None:
     """Tạo bảng audio_recordings cho DB cũ nếu chưa có (không mất dữ liệu)."""
     conn.execute(
@@ -156,15 +152,11 @@ def _ensure_audio_table(conn: sqlite3.Connection) -> None:
 def clear_database(conn: sqlite3.Connection) -> Dict[str, int]:
     """Xóa sạch toàn bộ dữ liệu trong các bảng, giữ nguyên schema."""
     _ensure_audio_table(conn)
->>>>>>> Stashed changes
     tables = (
         "audit_logs",
         "fusion_results",
         "evaluations",
-<<<<<<< Updated upstream
-=======
         "audio_recordings",
->>>>>>> Stashed changes
         "transcripts",
         "interview_sessions",
         "screening_results",

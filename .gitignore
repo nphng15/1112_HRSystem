@@ -85,3 +85,4 @@ htmlcov/
 *.cover
 .coverage
 .coverage.*
+*.tsbuildinfo
