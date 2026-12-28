@@ -1,0 +1,16 @@
+import pytest
+
+
+def test_threshold():
+    from backend.app.inference.confidence import fuse
+    assert fuse(1, 2) == 1.5
+    assert fuse(0, 0) == 0
+    assert fuse(3, 3) == 3
+    with pytest.raises(ValueError):
+        fuse(-1, 2)
+
+
+def test_missing_assets(monkeypatch):
+    from backend.app.inference.confidence import available
+    monkeypatch.delenv("CONFIDENCE_DIR", raising=False)
+    assert available() is False

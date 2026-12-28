@@ -1,0 +1,8 @@
+# Install PyTorch with CUDA first. Keep the GPU stack optional.
+opensmile==2.6.0
+av>=14
+Pillow>=10
+transformers>=4.57.1,<5
+peft>=0.17
+accelerate>=1.0
+bitsandbytes>=0.48
