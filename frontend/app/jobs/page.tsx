@@ -24,6 +24,7 @@ export default function JobsPage() {
   const [activeRanker, setActiveRanker] = useState<string>("greedy");
   const [swapping, setSwapping] = useState(false);
   const [topK, setTopK] = useState<number>(10);
+  const fullTopK = activeRanker === "greedy" || activeRanker === "confit-v2"; // Neural/FSE-GNN chỉ chấm Top-30
   const [visibleCount, setVisibleCount] = useState<number>(10);
 
   useEffect(() => {
@@ -97,7 +98,7 @@ export default function JobsPage() {
   }
 
   async function handleShowMore() {
-    const nextK = activeRanker === "greedy" ? Math.min(topK < 30 ? 30 : 50, 100) : 30;
+    const nextK = fullTopK ? Math.min(topK < 30 ? 30 : 50, 100) : 30;
     setTopK(nextK);
     if (results.length > visibleCount) {
       setVisibleCount(Math.max(visibleCount + 20, nextK));
@@ -247,6 +248,7 @@ export default function JobsPage() {
                       { id: "greedy", label: "Greedy + SBERT", available: true },
                       { id: "neural", label: "Neural Ranker (CE)", available: true },
                       { id: "fsegnn-pjf", label: "FSE-GNN-PJF", available: false },
+                      { id: "confit-v2", label: "ConFit v2", available: false },
                     ]).map((rk) => (
                       <option key={rk.id} value={rk.id}>
                         {rk.label} {rk.available ? "" : "(chưa có model)"}
@@ -268,8 +270,8 @@ export default function JobsPage() {
                     <option value={10}>Top 10</option>
                     <option value={20}>Top 20</option>
                     <option value={30}>Top 30</option>
-                    {activeRanker === "greedy" && <option value={50}>Top 50</option>}
-                    {activeRanker === "greedy" && <option value={100}>Top 100</option>}
+                    {fullTopK && <option value={50}>Top 50</option>}
+                    {fullTopK && <option value={100}>Top 100</option>}
                   </select>
 
                   <button
@@ -395,7 +397,7 @@ export default function JobsPage() {
                 <div className="px-5 py-3 border-t border-edge bg-ink/20 flex items-center justify-between gap-3">
                   <span className="text-[11px] font-mono text-slate-400">
                     Đang hiển thị {Math.min(visibleCount, results.length)} / {results.length} ứng viên
-                    {activeRanker !== "greedy" ? " (Neural/FSE-GNN tối đa Top-30)" : ""}
+                    {!fullTopK ? " (Neural/FSE-GNN tối đa Top-30)" : ""}
                   </span>
                   <div className="flex items-center gap-2">
                     {visibleCount > 10 && (
@@ -411,7 +413,7 @@ export default function JobsPage() {
                       </button>
                     )}
                     {(visibleCount < results.length ||
-                      (activeRanker === "greedy" ? topK < 50 : topK < 30)) && (
+                      (fullTopK ? topK < 50 : topK < 30)) && (
                       <button
                         type="button"
                         onClick={handleShowMore}
@@ -422,7 +424,7 @@ export default function JobsPage() {
                           ? "Đang tải thêm…"
                           : results.length > visibleCount
                           ? `Xem thêm (${results.length - visibleCount} ứng viên)`
-                          : `Xem nhiều hơn (Top ${activeRanker === "greedy" ? (topK < 30 ? 30 : 50) : 30})`}
+                          : `Xem nhiều hơn (Top ${fullTopK ? (topK < 30 ? 30 : 50) : 30})`}
                       </button>
                     )}
                   </div>

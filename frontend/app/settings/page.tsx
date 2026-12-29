@@ -264,11 +264,12 @@ export default function SettingsPage() {
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {(rankerCfg?.rankers || [
             { id: "greedy", label: "Greedy + SBERT", hint: "Greedy One-to-One Skill Matching + SBERT", available: true, model_version: "greedy-v1" },
             { id: "neural", label: "Neural Ranker (Cross-Encoder)", hint: "MiniLM Top-30 + Cross-Encoder ce_doan_seed13", available: false, model_version: "neural-minilm-ce-seed13" },
             { id: "fsegnn-pjf", label: "FSE-GNN-PJF", hint: "MiniLM Top-30 + FSE-GNN-PJF checkpoint", available: false, model_version: "fsegnn-pjf" },
+            { id: "confit-v2", label: "ConFit v2", hint: "Bi-encoder tinh chỉnh + HyRE", available: false, model_version: "confit-v2" },
           ]).map((rk) => {
             const isSelected = ranker === rk.id;
             return (

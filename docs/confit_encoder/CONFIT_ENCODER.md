@@ -1,6 +1,6 @@
 # ConfitEncoder — encoder ConFit v2 cho CV và JD
 
-`ConfitEncoder` ([backend/app/rag/confit_encoder.py](../../backend/app/rag/confit_encoder.py)) biến CV hoặc JD thành vector 768 chiều; tích vô hướng của hai vector dùng để xếp hạng CV theo JD. Module **chưa nối vào endpoint nào** và không thay `Embedder` đang dùng.
+`ConfitEncoder` ([backend/app/rag/confit_encoder.py](../../backend/app/rag/confit_encoder.py)) biến CV hoặc JD thành vector 768 chiều; tích vô hướng của hai vector dùng để xếp hạng CV theo JD. Ranker `confit-v2` dùng module này; `Embedder` của ranker greedy giữ nguyên.
 
 Điểm chỉ hỗ trợ HR xếp thứ tự CV, không dùng để tự động loại ứng viên hay ra quyết định tuyển dụng.
 
@@ -38,3 +38,16 @@ HR_CONFIT_MODEL=<repo id hoặc thư mục> HR_CONFIT_REVISION=<commit> python s
 ```
 
 Script mã hóa lại 377 CV và 139 JD của lần test gốc, rồi so vector, điểm 312 cặp test và hai AUC đã báo cáo (0,942 với easy negative; 0,593 với hard negative). Lệch thì thoát mã 1. Script cần dữ liệu CV/JD ở máy, nên không chạy được chỉ với repo này.
+
+## Ranker `confit-v2` trong hệ thống
+
+Chọn "ConFit v2" ở trang `/settings` hoặc `/jobs`, gửi `{"ranker": "confit-v2"}` tới `POST /api/v1/ranker/config`, hoặc đặt `HR_RANKER=confit-v2`. Không đặt `HR_CONFIT_MODEL` thì hệ thống tự tải bản đã kiểm tra ở trên (khoảng 550 MB) trong lần xếp hạng đầu.
+
+- **Đầu vào:** `anonymized_text` của CV; JD ghép theo bố cục lúc huấn luyện (`Job Title`, `Required Skills`, `Job Description`).
+- **HyRE:** LLM đang cấu hình viết CV giả định cho JD. LLM không sẵn sàng thì vẫn xếp hạng nhưng thiếu phần này. Cột `model_version` ghi `+hyre` hoặc `+nohyre`.
+- **Điểm:** `s_cv` là cosine, chặn về 0–1. Công thức `(cosine + 1) / 2` cho cùng thứ hạng, nhưng trên tập test dồn cả CV trái ngành lên từ 0,60 trở lên, làm cờ lệch pha 35% của Fusion dễ báo sai. Thang cosine cũng chưa được hiệu chỉnh với điểm phỏng vấn.
+- **Lưu lại:** vector CV và CV giả định nằm ở bảng `confit_cv_vectors`, `confit_hyre`, tự tạo khi cần và tự xóa theo CV hoặc job. Sửa văn bản, đổi model hoặc đổi LLM thì tính lại.
+- **Thời gian:** ranker chấm mọi CV, nên thời gian phụ thuộc số CV chưa mã hóa, không phụ thuộc Top-K.
+- **Bảo mật:** không đổi được model qua API, vì model chạy kèm code.
+
+Chưa đo: chất lượng khi không có HyRE, khi HyRE do LLM khác GPT-6 Luna viết, và với cặp JD–CV mẫu trong prompt (tự soạn, khác cặp mẫu lúc huấn luyện).

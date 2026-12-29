@@ -1,6 +1,6 @@
 """Encoder ConFit v2 (Jina v2 base-en, tinh chỉnh trên hr_golden v3): CV và JD -> vector 768 chiều, đã chuẩn hóa L2.
 
-Module này CHƯA nối vào endpoint nào và không thay `Embedder` đang dùng.
+Dùng bởi ranker `confit-v2` (confit_ranker.py); không thay `Embedder` của ranker greedy.
 
 Cách tạo vector giống hệt code gốc jasonyux/ConFit-v2 @ 8022a9e lúc test (encode_all, cấu hình recruiting_data_v2):
   CV: "Resume Content: section text_resume:\\n{cv}\\n" -> strip -> tối đa 2000 token
@@ -58,6 +58,9 @@ class ConfitEncoder:
         self._tok = None
         self._model = None
 
+    def revision_pinned(self) -> bool:
+        return bool(re.fullmatch(r"[0-9a-f]{40}", self.revision or ""))
+
     def load(self) -> "ConfitEncoder":
         if self._model is not None:
             return self
@@ -65,7 +68,7 @@ class ConfitEncoder:
             raise RuntimeError("Chưa cấu hình mô hình ConFit: đặt HR_CONFIT_MODEL (repo id hoặc thư mục).")
         kw = {}
         if not os.path.isdir(self.model_id):
-            if not re.fullmatch(r"[0-9a-f]{40}", self.revision or ""):
+            if not self.revision_pinned():
                 raise RuntimeError("HR_CONFIT_REVISION phải là commit hash đủ 40 ký tự khi nạp từ HuggingFace.")
             kw["revision"] = self.revision
         import torch
