@@ -400,7 +400,7 @@ export default function ReportPage() {
                   {confidence[t.transcript_id] && (
                     <div className="text-xs text-slate-300">
                       Độ tự tin trong video (thử nghiệm): {confidenceLabel(confidence[t.transcript_id])}
-                      <p className="text-slate-400">Chỉ phản ánh biểu hiện trong lượt này. Không tính vào điểm tuyển dụng.</p>
+                      <p className="text-slate-400">Chỉ phản ánh biểu hiện trong lượt này. Không tính vào điểm tuyển dụng. Câu trả lời dài thường bị chấm thấp hơn.</p>
                     </div>
                   )}
                   {t.audio_id && (

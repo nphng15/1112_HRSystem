@@ -168,6 +168,7 @@ let confidence = { transcript_id: "a1", status: "unavailable", score: null };
     // HR sees the result in the report.
     await page.goto(`${base}/demo/report`);
     await page.getByText(/Độ tự tin.*Không có kết quả/).waitFor();
+    await page.getByText(/Câu trả lời dài thường bị chấm thấp hơn/).waitFor();
     for (const [score, label] of [[0, "Thấp tương đối (0/3)"], [0.5, "Thấp tương đối (0,5/3)"], [1, "Thấp tương đối (1/3)"], [1.5, "Cao tương đối (1,5/3)"],
       [2, "Cao tương đối (2/3)"], [2.5, "Cao tương đối (2,5/3)"], [3, "Cao tương đối (3/3)"]]) {
       confidence = { transcript_id: "a1", status: "ready", score };
