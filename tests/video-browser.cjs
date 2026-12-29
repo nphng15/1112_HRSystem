@@ -4,6 +4,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { execFileSync } = require("node:child_process");
 
+let confidence = { transcript_id: "a1", status: "unavailable", score: null };
+
 (async () => {
   const browser = await chromium.launch({
     executablePath: process.env.CHROME_BIN,
@@ -37,7 +39,7 @@ const { execFileSync } = require("node:child_process");
         else transcript.push({ speaker: "agent", transcript_id: "q2", content: "Second question?" });
         json = { text, answer_result: { ...scores, done, next_question: done ? null : "Second question?" } };
       } else if (url.endsWith("/confidence")) {
-        json = [{ transcript_id: "a1", status: "unavailable", score: null }];
+        json = [confidence];
       } else if (url.endsWith("/transcript")) {
         loads++;
       } else if (url.endsWith("/interview/start")) {
@@ -166,6 +168,12 @@ const { execFileSync } = require("node:child_process");
     // HR sees the result in the report.
     await page.goto(`${base}/demo/report`);
     await page.getByText(/Độ tự tin.*Không có kết quả/).waitFor();
+    for (const [score, label] of [[0, "Thấp (0/3)"], [0.5, "Thấp (0,5/3)"], [1, "Trung bình (1/3)"], [1.5, "Trung bình (1,5/3)"],
+      [2, "Trung bình (2/3)"], [2.5, "Cao (2,5/3)"], [3, "Cao (3/3)"]]) {
+      confidence = { transcript_id: "a1", status: "ready", score };
+      await page.reload();
+      await page.getByText(`${label} · chưa xác minh chiều nhãn`).waitFor();
+    }
     console.log("PASS: default mode, consent, per-question recording, retake, retry, stale question, hidden scores, camera release, completion, report");
   } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

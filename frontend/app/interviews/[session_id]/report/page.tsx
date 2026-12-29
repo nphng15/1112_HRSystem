@@ -548,5 +548,6 @@ function formatNum(x: any) {
 function confidenceLabel(row: VideoScore) {
   if (row.status === "pending") return "Đang chờ chấm sau phỏng vấn…";
   if (row.status !== "ready" || row.score == null) return "Không có kết quả";
-  return (row.score >= 1.5 ? "Cao tương đối" : "Thấp tương đối") + " (" + row.score.toLocaleString("vi-VN") + "/3)";
+  const level = row.score <= 0.5 ? "Thấp" : row.score <= 2 ? "Trung bình" : "Cao";
+  return `${level} (${row.score.toLocaleString("vi-VN")}/3) · chưa xác minh chiều nhãn`;
 }
