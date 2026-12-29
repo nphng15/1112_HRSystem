@@ -14,6 +14,7 @@ numpy>=1.26.0
 # --- NLP / ML ---
 scikit-learn>=1.5.0
 sentence-transformers>=3.0.0    # SBERT all-MiniLM-L6-v2
+transformers>=4.31,<5          # model ConFit v2 (code Jina) không chạy với transformers 5
 nltk>=3.9.0
 beautifulsoup4>=4.12.0
 python-docx>=1.1.0

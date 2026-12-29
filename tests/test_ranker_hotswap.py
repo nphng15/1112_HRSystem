@@ -18,15 +18,20 @@ def test_get_and_hotswap_ranker_config():
         r0 = client.get("/api/v1/ranker/config")
         assert r0.status_code == 200
         data0 = r0.json()
-        assert data0["ranker"] in ("greedy", "neural", "fsegnn-pjf")
+        assert data0["ranker"] in ("greedy", "neural", "fsegnn-pjf", "confit-v2")
         ids = {rk["id"] for rk in data0["rankers"]}
-        assert ids == {"greedy", "neural", "fsegnn-pjf"}
+        assert ids == {"greedy", "neural", "fsegnn-pjf", "confit-v2"}
 
         # Hotswap sang neural
         r1 = client.post("/api/v1/ranker/config", json={"ranker": "neural"})
         assert r1.status_code == 200
         assert r1.json()["ranker"] == "neural"
         assert app_main._ACTIVE_RANKER == "neural"
+
+        # Hotswap sang confit-v2: chi doi cau hinh, chua nap model
+        rc = client.post("/api/v1/ranker/config", json={"ranker": "confit-v2"})
+        assert rc.status_code == 200 and rc.json()["ranker"] == "confit-v2"
+        assert not app_main._confit.loaded
 
         # Hotswap ve greedy
         r2 = client.post("/api/v1/ranker/config", json={"ranker": "greedy"})
