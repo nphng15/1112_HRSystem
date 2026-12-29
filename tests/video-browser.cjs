@@ -77,9 +77,11 @@ const { execFileSync } = require("node:child_process");
       }
     };
 
-    // HR gets video interviews by default.
+    // Every new interview is a video interview.
     await page.goto(base, { timeout: 60000 });
     await page.getByRole("button", { name: /Khởi tạo Phiên/ }).first().click();
+    await button("Bắt đầu Phỏng vấn").waitFor();
+    assert.equal(await page.getByText("Hình thức phỏng vấn").count(), 0);
     await button("Bắt đầu Phỏng vấn").click();
     await page.waitForURL("**/interviews/demo");
     assert.equal(started.mode, "video");

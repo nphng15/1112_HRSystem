@@ -23,9 +23,9 @@ Dùng môi trường Python của backend. Bản dưới đây trùng với lầ
 
 Cần FFmpeg và ffprobe trên PATH, DB đã khởi tạo và faster-whisper hoạt động. Nếu bỏ CONFIDENCE_BASE, Qwen/Qwen3-VL-2B-Instruct cần có trong cache Hugging Face. Thiếu CONFIDENCE_DIR sẽ tắt chấm điểm. Khởi chạy frontend như README, dùng Chrome trên localhost hoặc HTTPS.
 
-Khi tạo phiên, chọn hình thức **Video** (mặc định). Mọi câu trong phiên này phải trả lời bằng camera và micro: camera tự mở ở mỗi câu, ứng viên ghi, xem lại, quay lại nếu muốn rồi gửi. Mỗi câu tối đa 180 giây, 50 MiB, WebM. Màn hình phỏng vấn không hiện điểm hay cảnh báo của Inspector; HR xem trong báo cáo. Đây chỉ là ẩn trên giao diện: hệ thống chưa có đăng nhập nên người biết đường dẫn báo cáo hoặc API vẫn xem được.
+Phiên tạo từ giao diện luôn dùng camera và micro. Mọi câu phải trả lời bằng camera và micro: camera tự mở ở mỗi câu, ứng viên ghi, xem lại, quay lại nếu muốn rồi gửi. Mỗi câu tối đa 180 giây, 50 MiB, WebM. Màn hình phỏng vấn không hiện điểm hay cảnh báo của Inspector; HR xem trong báo cáo. Đây chỉ là ẩn trên giao diện: hệ thống chưa có đăng nhập nên người biết đường dẫn báo cáo hoặc API vẫn xem được.
 
-Phiên Voice chỉ thu âm, lưu audio và không chấm độ tự tin. Phiên Text chỉ gõ chữ. DB tạo trước khi có chế độ Video được nâng cấp tự động khi mở phiên Video đầu tiên; nên sao lưu DB trước. Transcript và kết quả tồn tại trong DB.
+Phiên Voice và Text cũ vẫn mở được nhưng không có trên màn hình tạo phiên và không chấm độ tự tin. DB tạo trước khi có chế độ Video được nâng cấp tự động khi mở phiên Video đầu tiên; nên sao lưu DB trước. Transcript và kết quả tồn tại trong DB.
 
 Khi vào phòng Video, ứng viên đọc thông báo ghi hình, đồng ý rồi thử camera và micro; đoạn thử không gửi lên server. Mức giọng nói phù hợp là từ -33 đến -22 dBFS, bằng khoảng của 90% clip train RecruitView. Bước thử và lúc quay video đều tắt tự chỉnh âm lượng của trình duyệt, vì eGeMAPS nhạy với âm lượng.
 
