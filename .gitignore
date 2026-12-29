@@ -85,4 +85,6 @@ htmlcov/
 *.cover
 .coverage
 .coverage.*
+
+# ---------- TypeScript cache ----------
 *.tsbuildinfo
