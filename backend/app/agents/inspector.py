@@ -3,6 +3,7 @@ from typing import Dict, Optional
 
 from backend.app.agents.prompts import INSPECTOR_PROMPT
 from backend.app.agents.llm import LLM
+from backend.app.inference import confidence
 
 
 #  rule-based patterns 
@@ -91,6 +92,14 @@ class InspectorAgent:
         if llm_v is not None:
             return llm_v
         return {"flag": False, "type": "none", "reason": "clean", "layer": "none"}
+
+    @staticmethod
+    def assess_confidence(clip: str, transcript: str) -> float:
+        """Điểm tự tin 0–3 của một video câu trả lời (E2 + eGeMAPS). Chạy sau phỏng vấn.
+
+        Tách khỏi inspect(): không tạo cờ gian lận và không đổi điểm phỏng vấn.
+        """
+        return confidence.run(clip, transcript)
 
 
 if __name__ == "__main__":

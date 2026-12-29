@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS interview_sessions (
     status          TEXT NOT NULL DEFAULT 'pending'
                     CHECK (status IN ('pending','active','completed','flagged','aborted')),
     mode            TEXT NOT NULL DEFAULT 'voice'
-                    CHECK (mode IN ('voice','text')),
+                    CHECK (mode IN ('voice','text','video')),
     state_json      TEXT,                            -- InterviewState snapshot (JSON) — resume sau restart (F)
     started_at      TEXT,
     ended_at        TEXT,
@@ -189,3 +189,9 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_session ON audit_logs(session_id);
 CREATE INDEX IF NOT EXISTS idx_audit_action  ON audit_logs(action);
+
+CREATE TABLE IF NOT EXISTS video_confidence (
+    transcript_id TEXT PRIMARY KEY REFERENCES transcripts(transcript_id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK(status IN ('pending','ready','unavailable')),
+    score REAL CHECK(score BETWEEN 0 AND 3)
+);

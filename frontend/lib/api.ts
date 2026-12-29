@@ -17,7 +17,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     let msg = `${res.status}`;
     try { msg = (await res.json()).detail || msg; } catch { /* ignore */ }
-    throw new Error(msg);
+    throw Object.assign(new Error(msg), { status: res.status });
   }
   return res.json();
 }
@@ -141,6 +141,9 @@ export const submitAnswer = (sessionId: string, text: string,
   req<AnswerResult>(`/interview/${sessionId}/answer`,
     { method: "POST", body: JSON.stringify({ text, ...(meta || {}) }) });
 
+export const getQuestionSpeechUrl = (sessionId: string, question: number) =>
+  `${BASE}/interview/${encodeURIComponent(sessionId)}/question/${question}/speech`;
+
 export const getAudioUrl = (audioId: string) =>
   `${BASE}/interview/audio/${encodeURIComponent(audioId)}`;
 
@@ -156,12 +159,10 @@ function _audioExt(blob: Blob): string {
 
 export async function transcribeAudio(
   sessionId: string,
-  blob: Blob,
-  language?: string
+  blob: Blob
 ): Promise<{ text: string }> {
   const fd = new FormData();
   fd.append("file", blob, `voice.${_audioExt(blob)}`);
-  if (language && language !== "auto") fd.append("language", language);
   const res = await fetch(`${BASE}/interview/${sessionId}/transcribe`, {
     method: "POST",
     body: fd,
@@ -175,7 +176,6 @@ export async function submitAudio(
   sessionId: string,
   blob: Blob,
   durationMs?: number,
-  language?: string,
   text?: string
 ): Promise<{
   text: string;
@@ -188,7 +188,6 @@ export async function submitAudio(
   fd.append("file", blob, `answer.${_audioExt(blob)}`);
   if (text && text.trim()) fd.append("text", text.trim());
   if (durationMs != null) fd.append("duration_ms", String(Math.round(durationMs)));
-  if (language && language !== "auto") fd.append("language", language);
   const res = await fetch(`${BASE}/interview/${sessionId}/audio`,
     { method: "POST", body: fd });
   if (res.status === 501) throw new Error("STT offline");
@@ -302,3 +301,18 @@ export const getExportJson = (sessionId: string) =>
 
 export const getExportMd = (sessionId: string) =>
   fetch(`${BASE}/evaluations/${sessionId}/export?fmt=md`).then((r) => r.text());
+
+export interface VideoScore {
+  transcript_id: string;
+  status: "pending" | "ready" | "unavailable";
+  score: number | null;
+}
+
+export const getConfidence = (session: string) =>
+  req<VideoScore[]>(`/interview/${session}/confidence`);
+
+export const submitVideo = (session: string, clip: Blob, question: number) =>
+  req<{text: string; answer_result: AnswerResult | null}>(
+    `/interview/${session}/video?question=${question}`,
+    {method: "POST", headers: {"Content-Type": "video/webm"}, body: clip}
+  );

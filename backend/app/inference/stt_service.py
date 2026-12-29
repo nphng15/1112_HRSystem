@@ -1,3 +1,4 @@
+import gc
 import io
 import os
 import numpy as np
@@ -6,13 +7,12 @@ from typing import Optional, Union
 
 class STTService:
     def __init__(self, model_size: Optional[str] = None, device: Optional[str] = None,
-                 compute_type: Optional[str] = None, language: Optional[str] = None):
+                 compute_type: Optional[str] = None):
         """
         Args:
             model_size: 'tiny' | 'base' | 'small' | 'medium' | 'large-v3-turbo'
             device: 'cuda' | 'cpu' | None (auto-detect CUDA)
             compute_type: 'int8_float16' (CUDA) | 'int8' (CPU)
-            language: 'en' | 'vi' | None (auto)
         """
         self.model_size = model_size or os.environ.get("HR_WHISPER_MODEL", "small")
         if device is None:
@@ -27,7 +27,6 @@ class STTService:
         self.compute_type = compute_type or (
             "int8_float16" if self.device == "cuda" else "int8"
         )
-        self.language = language or os.environ.get("HR_WHISPER_LANG") or None
         self._model = None
         self._buffer = bytearray()
         self._backend = None
@@ -54,8 +53,14 @@ class STTService:
             return False
 
     def available(self) -> bool:
-        """True nếu faster-whisper + model load được."""
-        return self._load()
+        """True nếu faster-whisper + model load được (kể cả khi đang tạm nhả VRAM)."""
+        return self._backend is not None or self._load()
+
+    def unload(self) -> None:
+        """Nhả VRAM khi không phỏng vấn; lần phiên âm sau tự nạp lại."""
+        if self.device == "cuda":
+            self._model = None
+            gc.collect()
 
     @property
     def backend(self):
@@ -95,29 +100,27 @@ class STTService:
     def _run_whisper(
         self,
         source,
-        language: Optional[str] = None,
         initial_prompt: Optional[str] = None,
     ) -> str:
-        lang = language if language is not None else self.language
-        if lang in ("", "auto"):
-            lang = None
+        self._load()
+        model = self._model  # unload() có thể chạy song song
         beam = 5 if self.device == "cuda" else 2
         kwargs = {
-            "language": lang,
+            "language": "en",  # phỏng vấn chỉ dùng tiếng Anh
             "beam_size": beam,
             "vad_filter": True,
             "condition_on_previous_text": False,
         }
         if initial_prompt:
             kwargs["initial_prompt"] = initial_prompt[:400]
-        segments, _info = self._model.transcribe(source, **kwargs)
+        segments, _info = model.transcribe(source, **kwargs)
         text = " ".join(seg.text.strip() for seg in segments).strip()
         if not text:
             # Fallback tắt vad_filter cho các đoạn nói ngắn / âm lượng nhỏ
             if hasattr(source, "seek"):
                 source.seek(0)
             kwargs["vad_filter"] = False
-            segments, _info = self._model.transcribe(source, **kwargs)
+            segments, _info = model.transcribe(source, **kwargs)
             text = " ".join(seg.text.strip() for seg in segments).strip()
         return text
 
@@ -125,12 +128,11 @@ class STTService:
         self,
         audio: Optional[Union[bytes, np.ndarray]] = None,
         sample_rate: int = 16000,
-        language: Optional[str] = None,
         initial_prompt: Optional[str] = None,
     ) -> str:
         """
         Phiên âm audio -> text. Hỗ trợ cả container bytes (webm/ogg/wav/mp4 từ trình duyệt)
-        lẫn raw PCM int16 / float32 numpy array, kèm language và initial_prompt từ JD.
+        lẫn raw PCM int16 / float32 numpy array, kèm initial_prompt từ JD.
         """
         if not self._load():
             return ""
@@ -146,17 +148,17 @@ class STTService:
                 if not raw_bytes:
                     return ""
                 if self._is_container_bytes(raw_bytes):
-                    return self._run_whisper(io.BytesIO(raw_bytes), language=language, initial_prompt=initial_prompt)
+                    return self._run_whisper(io.BytesIO(raw_bytes), initial_prompt=initial_prompt)
                 try:
-                    return self._run_whisper(io.BytesIO(raw_bytes), language=language, initial_prompt=initial_prompt)
+                    return self._run_whisper(io.BytesIO(raw_bytes), initial_prompt=initial_prompt)
                 except Exception:
                     arr = np.frombuffer(raw_bytes, dtype=np.int16).astype(np.float32) / 32768.0
-                    return self._run_whisper(arr, language=language, initial_prompt=initial_prompt) if arr.size else ""
+                    return self._run_whisper(arr, initial_prompt=initial_prompt) if arr.size else ""
 
             arr = self._to_float(audio)
             if arr is None or arr.size == 0:
                 return ""
-            return self._run_whisper(arr, language=language, initial_prompt=initial_prompt)
+            return self._run_whisper(arr, initial_prompt=initial_prompt)
         except Exception:
             return ""
         finally:

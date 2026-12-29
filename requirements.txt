@@ -24,6 +24,9 @@ pypdf>=4.0.0                     # fallback PDF
 # --- STT (optional — voice interview) ---
 faster-whisper>=1.0.0            # ctranslate2 INT8 CPU
 
+# --- TTS (optional — đọc câu hỏi; tải giọng: docs/question-voice.md) ---
+piper-tts==1.9.3                 # GPL-3.0-or-later, chạy trên CPU
+
 # --- LLM (Ollama) ---
 ollama>=0.3.0
 

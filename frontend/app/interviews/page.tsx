@@ -208,7 +208,6 @@ function StartModal({
   const [sortedCands, setSortedCands] = useState<Candidate[]>(cands);
   const [loadingCands, setLoadingCands] = useState(false);
   const [candId, setCandId] = useState(cands[0]?.candidate_id || "");
-  const [mode, setMode] = useState<"text" | "voice">("text");
   const [maxQ, setMaxQ] = useState(6);
   const [seniority, setSeniority] = useState("mid");
   const [busy, setBusy] = useState(false);
@@ -252,7 +251,7 @@ function StartModal({
       const r = await startInterview({
         candidate_id: candId,
         job_id: jobId,
-        mode,
+        mode: "video",
         max_questions: maxQ,
         seniority,
       });
@@ -338,30 +337,16 @@ function StartModal({
           </select>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <label className="text-xs text-slate-300 font-medium">Hình thức phỏng vấn</label>
-            <select
-              className="inp text-xs capitalize"
-              value={mode}
-              onChange={(e) => setMode(e.target.value as any)}
-            >
-              <option value="text">Text (Văn bản)</option>
-              <option value="voice">Voice (Giọng nói qua STT)</option>
-            </select>
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-xs text-slate-300 font-medium">Số câu hỏi tối đa</label>
-            <input
-              type="number"
-              className="inp text-xs font-mono"
-              min={1}
-              max={20}
-              value={maxQ}
-              onChange={(e) => setMaxQ(+e.target.value)}
-            />
-          </div>
+        <div className="space-y-1">
+          <label className="text-xs text-slate-300 font-medium">Số câu hỏi tối đa</label>
+          <input
+            type="number"
+            className="inp text-xs font-mono"
+            min={1}
+            max={20}
+            value={maxQ}
+            onChange={(e) => setMaxQ(+e.target.value)}
+          />
         </div>
 
         <div className="space-y-1">

@@ -1,14 +1,16 @@
 import os
 import sys
 import asyncio
+import copy
+import logging
 import tempfile
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Literal
 
 from starlette.concurrency import run_in_threadpool
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query, Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -33,12 +35,26 @@ from backend.app.agents.graph import InterviewEngine
 from backend.app.agents.state import new_state
 from backend.app.agents.llm import LLM
 from backend.app.inference.stt_service import STTService
+from backend.app.inference.tts_service import TTSService, TTSUnavailable
 
 
 # =====================================================================
 # App & shared resources (lazy singletons — nạp 1 lần, dùng chung)
 # =====================================================================
-app = FastAPI(title="HR System — Smart Recruitment API", version="0.4.0")
+from contextlib import asynccontextmanager
+from fastapi import Request
+from backend.app.agents import confidence_worker
+from backend.app.inference import interview_video
+
+
+@asynccontextmanager
+async def lifespan(app):
+    await run_in_threadpool(confidence_worker.start)
+    yield
+    await run_in_threadpool(confidence_worker.stop)
+
+
+app = FastAPI(title="HR System — Smart Recruitment API", version="0.4.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -90,6 +106,18 @@ _tfidf = TFIDFBaselineMatcher()
 _keyword = KeywordBaselineMatcher()
 _llm = LLM()
 _stt = STTService()
+_tts = TTSService()
+
+
+def _free_gpu():
+    """Card 4 GB không chứa đủ Gemma, Whisper và E2 cùng lúc."""
+    try:
+        _llm.unload()
+    finally:
+        _stt.unload()
+
+
+confidence_worker.free_gpu = _free_gpu
 
 _ENGINES: Dict[str, Dict[str, Any]] = {}
 
@@ -114,7 +142,7 @@ class ScreeningRunIn(BaseModel):
 class InterviewStartIn(BaseModel):
     candidate_id: str
     job_id: str
-    mode: str = "text"               # 'text' | 'voice'
+    mode: Literal["text", "voice", "video"] = "text"
     max_questions: int = Field(default=6, ge=1, le=20)
     seniority: str = "mid"           # C2: entry | mid | senior | lead
 
@@ -641,6 +669,8 @@ def _session_or_404(session_id: str) -> Dict[str, Any]:
 
 @app.post("/api/v1/interview/start", status_code=201)
 def start_interview(body: InterviewStartIn):
+    if body.mode == "video":
+        dbx.ensure_video_mode()
     with dbx.get_conn() as conn:
         job = dbx.get_job(conn, body.job_id)
         if not job:
@@ -778,6 +808,8 @@ async def submit_answer(session_id: str, body: AnswerIn):
     sess = _session_or_404(session_id)
     if sess.get("mode") == "voice":
         raise HTTPException(400, "Phiên phỏng vấn Voice chỉ chấp nhận trả lời bằng giọng nói.")
+    if sess.get("mode") == "video":
+        raise HTTPException(400, "Phiên phỏng vấn Video chỉ chấp nhận trả lời bằng video.")
     async with sess["lock"]:
         return await run_in_threadpool(_process_answer, session_id, sess, body.text, body)
 
@@ -786,7 +818,6 @@ async def submit_answer(session_id: str, body: AnswerIn):
 async def transcribe_audio_only(
     session_id: str,
     file: UploadFile = File(...),
-    language: Optional[str] = Form(None),
 ):
     """Chỉ phiên âm voice -> text để ứng viên xem và chỉnh sửa trước khi bấm Gửi."""
     _session_or_404(session_id)
@@ -795,7 +826,7 @@ async def transcribe_audio_only(
     audio = await file.read()
     if not audio:
         raise HTTPException(400, "empty audio file")
-    text = await run_in_threadpool(_stt.transcribe, audio, 16000, language, None)
+    text = await run_in_threadpool(_stt.transcribe, audio)
     return {"text": text}
 
 
@@ -805,7 +836,6 @@ async def submit_audio(
     file: UploadFile = File(...),
     text: Optional[str] = Form(None),
     duration_ms: Optional[int] = Form(None),
-    language: Optional[str] = Form(None),
 ):
     """
     Nhận file voice raw (+ tùy chọn transcript `text` ứng viên đã kiểm tra/chỉnh sửa).
@@ -813,6 +843,8 @@ async def submit_audio(
     Lưu cả transcript và voice raw (BLOB) vào SQLite DB rồi chạy pipeline chấm điểm & hỏi tiếp.
     """
     sess = _session_or_404(session_id)
+    if sess.get("mode") == "video":
+        raise HTTPException(400, "Phiên phỏng vấn Video chỉ chấp nhận trả lời bằng video.")
     audio = await file.read()
     if not audio:
         raise HTTPException(400, "empty audio file")
@@ -822,7 +854,7 @@ async def submit_audio(
     if not final_text:
         if not _stt.available():
             raise HTTPException(501, "STT backend unavailable (faster-whisper/model missing)")
-        final_text = await run_in_threadpool(_stt.transcribe, audio, 16000, language, None)
+        final_text = await run_in_threadpool(_stt.transcribe, audio)
 
     if not final_text.strip():
         return {"text": "", "audio_id": None, "transcript_id": None,
@@ -837,6 +869,86 @@ async def submit_audio(
         "transcript_id": result.get("transcript_id"),
         "answer_result": result,
     }
+
+
+@app.post("/api/v1/interview/{session_id}/video")
+async def submit_video(session_id: str, request: Request, question: int):
+    """`question`: số câu hỏi ứng viên đang thấy. Lệch với phiên -> 409, không chấm lại."""
+    sess = _session_or_404(session_id)
+    if sess.get("mode") != "video":
+        raise HTTPException(400, "Phiên này không dùng chế độ Video.")
+
+    def require_current():
+        state = sess["state"]
+        asked = sum(t.get("speaker") == "agent" for t in state["transcript"])
+        if state.get("done") or asked != question:
+            raise HTTPException(409, "Câu hỏi này đã có câu trả lời.")
+
+    path = interview_video.new_path()
+    submitted = False
+    try:
+        await asyncio.wait_for(interview_video.receive(request, path), timeout=90)
+        require_current()
+        signal = await run_in_threadpool(interview_video.decode, path)
+        if not await run_in_threadpool(_stt.available):
+            raise HTTPException(503, "Chưa bật nhận diện giọng nói.")
+        text = await run_in_threadpool(_stt.transcribe, signal)
+        if not text.strip():
+            return {"text": "", "transcript_id": None, "answer_result": None}
+        async with sess["lock"]:
+            require_current()
+            before = copy.deepcopy(sess["state"])
+            try:
+                result = await run_in_threadpool(_process_answer, session_id, sess, text)
+            except Exception:
+                # DB đã rollback; trả state về câu hỏi cũ để ứng viên gửi lại được.
+                sess["state"] = before
+                raise
+        tid = result.get("transcript_id")
+        if tid:
+            submitted = True
+            await run_in_threadpool(confidence_worker.hold, session_id, tid, path)
+            if result.get("done"):
+                confidence_worker.wake()
+        return {"text": text, "transcript_id": tid, "answer_result": result}
+    except asyncio.TimeoutError:
+        raise HTTPException(408, "Tải video quá thời gian.")
+    finally:
+        if not submitted:
+            interview_video.cleanup(path)
+
+
+@app.get("/api/v1/interview/{session_id}/question/{number}/speech")
+def read_question(session_id: str, number: int = PathParam(ge=1)):
+    """Câu hỏi thứ `number` của phiên dưới dạng WAV. Không nhận chữ tùy ý từ client."""
+    with dbx.get_conn() as conn:
+        row = conn.execute(
+            "SELECT content FROM transcripts WHERE session_id=? AND speaker='agent'"
+            " ORDER BY turn_index LIMIT 1 OFFSET ?", (session_id, number - 1)).fetchone()
+    if not row:
+        raise HTTPException(404, "question not found")
+    try:
+        return Response(_tts.speak(row["content"]), media_type="audio/wav")
+    except TTSUnavailable as exc:
+        logging.getLogger(__name__).warning("Question voice unavailable: %s", exc)
+        raise HTTPException(503, "Chưa bật giọng đọc câu hỏi.")
+
+
+@app.get("/api/v1/interview/{session_id}/confidence")
+def list_confidence(session_id: str):
+    # Đọc thư mục trước DB: kết quả luôn được ghi trước khi video bị xóa.
+    held = interview_video.held()
+    with dbx.get_conn() as conn:
+        dbx.ensure_confidence(conn)
+        rows = [dict(row) for row in conn.execute("""
+            SELECT v.transcript_id, v.status, v.score FROM video_confidence v
+            JOIN transcripts t ON t.transcript_id=v.transcript_id
+            WHERE t.session_id=? ORDER BY t.turn_index
+        """, (session_id,))]
+    for row in rows:
+        if row["status"] == "pending" and row["transcript_id"] not in held:
+            row["status"] = "unavailable"
+    return rows
 
 
 @app.get("/api/v1/interview/audio/{audio_id}")

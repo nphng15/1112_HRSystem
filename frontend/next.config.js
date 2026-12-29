@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Proxy mặc định ngắt sau 30 giây im lặng, ngắn hơn STT + LLM cho một câu trả lời dài.
+  experimental: { proxyTimeout: 600_000 },
   // Chỉ Dockerfile bật standalone; chạy tay vẫn dùng `next start`.
   output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   async rewrites() {

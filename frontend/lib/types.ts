@@ -118,7 +118,7 @@ export interface InterviewSession {
   candidate_id: string;
   job_id: string;
   status: "pending" | "active" | "completed" | "flagged" | "aborted";
-  mode: "voice" | "text";
+  mode: "video" | "voice" | "text";
   started_at?: string;
   ended_at?: string;
   created_at: string;
