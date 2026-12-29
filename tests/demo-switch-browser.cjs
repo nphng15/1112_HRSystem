@@ -18,14 +18,14 @@ const assert = require("node:assert/strict");
     await role("Admin").click();
     await page.waitForURL("**/interviews");
     await active("Admin");
-    await page.getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("link", { name: "Cấu hình model" }).click();
     await page.waitForURL("**/settings");
     await shot("demo-admin");
 
     await role("HR").click();
     await active("HR");
     await page.getByText("Chỉ Admin được dùng trang này.").waitFor();
-    assert.equal(await page.getByRole("link", { name: "Settings" }).count(), 0);
+    assert.equal(await page.getByRole("link", { name: "Cấu hình model" }).count(), 0);
     await shot("demo-hr");
 
     await role("Ứng viên").click();

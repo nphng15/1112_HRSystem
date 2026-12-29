@@ -126,7 +126,12 @@ export interface InterviewSession {
   full_name?: string;
   email?: string;
   job_title?: string;
-  s_final?: number;
+  s_cv?: number | null;
+  s_interview?: number | null;
+  alpha?: number | null;
+  beta?: number | null;
+  s_final?: number | null;
+  hr_override_score?: number | null;
   is_discrepancy_flag?: boolean;
   link_token?: string | null; // null: chưa có, đã thu hồi, hết hạn hoặc phỏng vấn xong
   link_expires_at?: string | null;

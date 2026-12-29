@@ -40,29 +40,29 @@ export default function CandidateRoomPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl h-full flex flex-col">
-      <header className="px-6 py-4 border-b border-edge">
-        <h1 className="text-base font-semibold text-white">Phỏng vấn: {room.job_title}</h1>
-        <p className="text-xs text-slate-400 mt-1">
+    <div className="flex h-full flex-col">
+      <header className="border-b border-edge bg-panel"><div className="mx-auto max-w-3xl px-4 py-4 sm:px-6">
+        <h1 className="text-xl font-semibold text-strong">Phỏng vấn: {room.job_title}</h1>
+        <p className="text-sm text-slate-400 mt-1">
           {room.full_name && `Xin chào ${room.full_name}. `}Buổi phỏng vấn bằng tiếng Anh. Mỗi câu ghi một video riêng, tối đa 3 phút,
           xem lại và quay lại được trước khi gửi. Nếu mất kết nối, hãy mở lại đúng link này để làm tiếp.
         </p>
-      </header>
+      </div></header>
 
-      <div className="flex-1 overflow-y-auto p-6 space-y-4">
+      <div className="flex-1 overflow-y-auto"><div className="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
         {turns.map((t, i) => (
           <div key={i} className={`rounded-lg border p-4 text-sm whitespace-pre-wrap ${
-            t.speaker === "agent" ? "border-edge bg-panel text-white mr-12" : "border-accent/30 bg-accent-muted text-slate-200 ml-12"}`}>
-            <div className="text-[11px] text-slate-400 mb-1">{t.speaker === "agent" ? "Người phỏng vấn AI" : "Bạn"}</div>
+            t.speaker === "agent" ? "border-edge bg-panel text-base text-strong sm:mr-12" : "border-transparent bg-accent-muted text-slate-200 ml-6 sm:ml-12"}`}>
+            <div className="text-xs text-slate-400 mb-1">{t.speaker === "agent" ? "Người phỏng vấn AI" : "Bạn"}</div>
             {t.content}
           </div>
         ))}
         <div ref={bottom} />
-      </div>
+      </div></div>
 
-      <div className="p-4 border-t border-edge bg-panel">
+      <div className="max-h-[65%] shrink-0 overflow-y-auto border-t border-edge bg-panel"><div className="mx-auto max-w-3xl p-4 sm:px-6">
         {done ? (
-          <p className="p-2 text-xs text-teal-light">
+          <p className="p-2 text-sm text-teal-light">
             Buổi phỏng vấn đã hoàn tất. Cảm ơn bạn, câu trả lời đã được gửi đến nhà tuyển dụng. Bạn có thể đóng trang này.
           </p>
         ) : checking ? (
@@ -82,7 +82,7 @@ export default function CandidateRoomPage() {
             }}
           />
         )}
-      </div>
+      </div></div>
     </div>
   );
 }

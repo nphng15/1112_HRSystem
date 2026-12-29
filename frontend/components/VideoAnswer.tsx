@@ -166,25 +166,25 @@ export default function VideoAnswer({token, question, voice, onCheckDevice, onAn
   }
 
   return (
-    <section className="space-y-2 text-xs text-slate-300">
-      <video ref={preview} className={phase === "preview" || phase === "record" ? "h-48 rounded" : "hidden"} muted autoPlay playsInline />
-      {phase === "review" && <video src={url.current} className="h-48 rounded" controls playsInline />}
+    <section className="space-y-2 text-sm text-slate-300">
+      <video ref={preview} className={phase === "preview" || phase === "record" ? "max-h-56 w-full max-w-sm rounded-lg bg-black" : "hidden"} muted autoPlay playsInline />
+      {phase === "review" && <video src={url.current} className="max-h-56 w-full max-w-sm rounded-lg bg-black" controls playsInline />}
       <div className="flex gap-3 items-center flex-wrap" aria-live="polite">
-        {phase === "idle" && error && <button className="btn-primary text-xs" onClick={open}>Mở lại camera</button>}
+        {phase === "idle" && error && <button className="btn-primary" onClick={open}>Mở lại camera</button>}
         {phase === "request" && "Đang mở camera và micro…"}
         {phase === "preview" && <>
-          <button className="btn-primary text-xs" onClick={record} disabled={voice.busy}>Bắt đầu ghi hình</button>
+          <button className="btn-primary" onClick={record} disabled={voice.busy}>Bắt đầu ghi hình</button>
           <QuestionVoiceControl voice={voice} />
           <span>Câu {question} · tối đa 3 phút</span>
-          <button className="underline" onClick={onCheckDevice}>Thử lại thiết bị</button>
+          <button className="link" onClick={onCheckDevice}>Thử lại thiết bị</button>
         </>}
         {phase === "record" && <>
-          <button className="btn-primary text-xs" onClick={release}>Dừng ghi hình</button>
+          <button className="btn-primary" onClick={release}>Dừng ghi hình</button>
           <span className="text-danger-light">● Đang ghi: {seconds} s / 180 s</span>
         </>}
         {phase === "review" && <>
-          <button className="btn-primary text-xs" onClick={send}>Gửi câu trả lời</button>
-          <button className="underline" onClick={() => reset()}>Quay lại câu này</button>
+          <button className="btn-primary" onClick={send}>Gửi câu trả lời</button>
+          <button className="link" onClick={() => reset()}>Quay lại câu này</button>
           <span>Xem lại trước khi gửi. Sau khi gửi không sửa được.</span>
         </>}
         {phase === "send" && "Đang gửi câu trả lời và soạn câu hỏi tiếp theo…"}

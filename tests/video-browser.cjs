@@ -77,14 +77,14 @@ let confidence = { transcript_id: "a1", status: "unavailable", score: null };
     const live = () => page.evaluate(() => window.tracks.filter(t => t.readyState === "live").length);
     const stopped = () => page.waitForFunction(() => window.tracks.length && window.tracks.every(t => t.readyState === "ended"));
     const hidden = async when => {
-      for (const text of [/0\.731/, /S_Int/, /BỊ CHẶN/, /injection/i, /Inspector/i, /Báo cáo/i, /LỆCH PHA/]) {
+      for (const text of [/0\.731/, /Điểm/, /gắn cờ/i, /injection/i, /Inspector/i, /Báo cáo/i, /lệch/i]) {
         assert.equal(await page.getByText(text).count(), 0, `${text} is visible to the candidate ${when}`);
       }
     };
 
     // Every new interview is a video interview.
     await page.goto(base, { timeout: 60000 });
-    await page.getByRole("button", { name: /Khởi tạo Phiên/ }).first().click();
+    await page.getByRole("button", { name: "Tạo phiên phỏng vấn" }).click();
     await button("Tạo phiên và link").waitFor();
     assert.equal(await page.getByText("Hình thức phỏng vấn").count(), 0);
     await button("Tạo phiên và link").click();

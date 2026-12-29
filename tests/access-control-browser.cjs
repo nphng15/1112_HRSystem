@@ -23,7 +23,7 @@ const assert = require("node:assert/strict");
     const admin = await user();
     await admin.goto(`${base}/users`, { timeout: 60000 });
     await admin.waitForURL("**/login?next=%2Fusers");
-    assert.equal(await admin.getByText("Jobs & Screening").count(), 0);
+    assert.equal(await admin.getByText("Xếp hạng CV").count(), 0);
     await login(admin, "admin", "wrong-password");
     await admin.getByText("Tên đăng nhập hoặc mật khẩu không đúng.").waitFor();
     await login(admin, "admin", "admin-password");
@@ -40,7 +40,7 @@ const assert = require("node:assert/strict");
     await login(hr, "lan", "lan-password");
     await hr.getByText("lan · HR").waitFor();
     assert.equal(new URL(hr.url()).origin, base);
-    for (const name of ["Tài khoản", "Settings", "System Status", "Test Studio"]) {
+    for (const name of ["Tài khoản", "Cấu hình model", "Trạng thái hệ thống", "Chạy thử từng bước"]) {
       assert.equal(await hr.getByRole("link", { name }).count(), 0, name);
     }
     await hr.goto(`${base}/settings`);
@@ -58,7 +58,7 @@ const assert = require("node:assert/strict");
 
     // Tạo phiên: link hiện ngay trong danh sách và sao chép được.
     await hr.goto(`${base}/interviews`);
-    await hr.getByRole("button", { name: /Khởi tạo Phiên/ }).first().click();
+    await hr.getByRole("button", { name: "Tạo phiên phỏng vấn" }).click();
     await hr.getByRole("button", { name: "Tạo phiên và link" }).click();
     await hr.getByRole("button", { name: "Sao chép link" }).click();
     await hr.getByRole("button", { name: "Đã sao chép" }).waitFor();

@@ -72,10 +72,10 @@ Mở trình duyệt:
 | Chỗ | Đúng khi |
 |---|---|
 | http://localhost:3000/health (sau khi đăng nhập) | `{"ok":true,"embedder":"sbert","llm":"ollama","stt":"faster-whisper"}` |
-| http://localhost:3000 | HR Dashboard hiện, sidebar có **API online** (chấm xanh) |
-| `/jobs` | tạo job + upload CV + nút **Run Screening** chạy ra Top-K |
-| `/interviews` → Khởi tạo Phiên | chọn job + candidate → có link riêng để gửi ứng viên |
-| `/test` | chọn module → **Run Test** ra PASS + JSON |
+| http://localhost:3000 | trang Tổng quan hiện, menu không báo "Máy chủ không phản hồi" |
+| `/jobs` | tạo vị trí, thêm CV, bấm **Xếp hạng** ra bảng điểm |
+| `/interviews` → Tạo phiên phỏng vấn | chọn job + candidate → có link riêng để gửi ứng viên |
+| `/test` | chọn bước → **Chạy thử** báo "Chạy xong" kèm JSON |
 | `/status` | latency từng service + counts DB |
 | `/settings` | đổi LLM provider (ollama/openai/lmstudio/gemini) |
 
@@ -137,4 +137,4 @@ python eval/run_ablation_inspector.py
 
 ---
 
-**Mở xong** → sidebar hiện **API online** → bạn vào `/jobs` tạo job → Bulk Upload CV → Run Screening → `/interviews` Start → chat → Dashboard xem fusion + discrepancy flag.
+**Mở xong** → vào **Xếp hạng CV** tạo vị trí → thêm CV → bấm **Xếp hạng** → vào **Phỏng vấn** tạo phiên, gửi link cho ứng viên → ứng viên trả lời xong thì mở **Báo cáo**.

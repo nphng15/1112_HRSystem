@@ -26,11 +26,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [open, user]);
 
-  if (open) return <Page><main className="flex-1 overflow-y-auto w-full">{children}</main></Page>;
+  if (open) return <Page><main className="min-h-0 flex-1 overflow-y-auto w-full">{children}</main></Page>;
   if (!user) {
     return (
       <Page>
-        <main className="flex-1 flex items-center justify-center text-xs text-slate-400" role="status">
+        <main className="flex-1 flex items-center justify-center text-sm text-slate-400" role="status">
           {error ? `Không kết nối được máy chủ (${error}). Hãy tải lại trang.` : "Đang kiểm tra đăng nhập…"}
         </main>
       </Page>
@@ -41,7 +41,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <UserContext.Provider value={user}>
       <Page role={user.role}>
         <Sidebar />
-        <main className="flex-1 overflow-y-auto w-full">
+        <main className="min-h-0 flex-1 overflow-y-auto w-full">
           {denied ? <p className="p-8 text-sm text-slate-300">Chỉ Admin được dùng trang này.</p> : children}
         </main>
       </Page>
@@ -53,7 +53,7 @@ function Page({ role, children }: { role?: User["role"]; children: React.ReactNo
   return (
     <div className="flex flex-col w-full h-full">
       <DemoBar role={role} />
-      <div className="flex flex-1 min-h-0">{children}</div>
+      <div className="flex flex-1 min-h-0 flex-col md:flex-row">{children}</div>
     </div>
   );
 }

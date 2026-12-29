@@ -26,22 +26,23 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-full flex items-center justify-center p-6">
-      <form onSubmit={submit} className="w-full max-w-sm rounded-lg border border-edge bg-panel p-6 space-y-4">
+      <form onSubmit={submit} className="card w-full max-w-sm space-y-5 p-8">
         <div>
-          <h1 className="text-lg font-bold text-white">Đăng nhập</h1>
-          <p className="text-xs text-slate-400 mt-1">Dành cho HR và Admin. Ứng viên dùng link phỏng vấn được gửi riêng.</p>
+          <p className="mb-6 text-lg font-semibold text-accent-light">HRSystem</p>
+          <h1 className="text-2xl font-semibold text-strong">Đăng nhập</h1>
+          <p className="text-sm text-slate-400 mt-1">Dành cho HR và Admin. Ứng viên dùng link phỏng vấn được gửi riêng.</p>
         </div>
-        <label className="block space-y-1 text-xs text-slate-300">
+        <label className="block space-y-1 text-sm text-slate-300">
           <span>Tên đăng nhập</span>
-          <input className="inp text-xs" autoComplete="username" autoFocus required maxLength={64}
+          <input className="inp" autoComplete="username" autoFocus required maxLength={64}
             value={username} onChange={(e) => setUsername(e.target.value)} />
         </label>
-        <label className="block space-y-1 text-xs text-slate-300">
+        <label className="block space-y-1 text-sm text-slate-300">
           <span>Mật khẩu</span>
-          <input className="inp text-xs" type="password" autoComplete="current-password" required maxLength={128}
+          <input className="inp" type="password" autoComplete="current-password" required maxLength={128}
             value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
-        {error && <p role="alert" className="text-xs text-danger-light">{error}</p>}
+        {error && <p role="alert" className="text-sm text-danger-light">{error}</p>}
         <button className="btn-primary w-full" disabled={busy}>{busy ? "Đang đăng nhập…" : "Đăng nhập"}</button>
       </form>
     </div>

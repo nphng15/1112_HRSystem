@@ -156,9 +156,9 @@ export default function DeviceCheck({camera, required, onDone}: Props) {
 
   const live = phase === "ready" || phase === "listen" || phase === "result";
   return (
-    <section className="space-y-3 text-xs text-slate-300">
+    <section className="space-y-3 text-sm text-slate-300">
       <div>
-        <h2 className="text-sm font-semibold text-white">Thử thiết bị trước khi trả lời</h2>
+        <h2 className="text-base font-semibold text-strong">Thử thiết bị trước khi trả lời</h2>
         {camera && (
           <p className="mt-1">
             Buổi phỏng vấn này ghi hình và ghi tiếng từng câu trả lời để chép lời, chấm nội dung và đánh giá
@@ -169,11 +169,11 @@ export default function DeviceCheck({camera, required, onDone}: Props) {
         <p className="mt-1">Đoạn thử dưới đây chỉ nằm trên máy của bạn, không được gửi đi hay lưu lại.</p>
       </div>
 
-      <video ref={preview} className={live && camera ? "h-40 rounded" : "hidden"} muted autoPlay playsInline />
+      <video ref={preview} className={live && camera ? "max-h-48 w-full max-w-xs rounded-lg bg-black" : "hidden"} muted autoPlay playsInline />
 
       {live && (
         <div className="space-y-1">
-          <div className="relative h-3 max-w-md rounded bg-ink border border-edge overflow-hidden" aria-hidden="true">
+          <div className="relative h-3 max-w-md rounded-full bg-edge overflow-hidden" aria-hidden="true">
             <div className="h-full bg-teal-light" style={{width: `${meter}%`}} />
           </div>
           <p>
@@ -194,17 +194,17 @@ export default function DeviceCheck({camera, required, onDone}: Props) {
 
       <div className="flex flex-wrap items-center gap-3" aria-live="polite">
         {phase === "idle" && (
-          <button type="button" className="btn-primary text-xs" onClick={open}>
+          <button type="button" className="btn-primary" onClick={open}>
             {!camera ? "Thử micro" : required ? "Đồng ý và thử camera, micro" : "Thử camera, micro"}
           </button>
         )}
         {phase === "request" && "Đang xin quyền truy cập…"}
-        {phase === "ready" && <button type="button" className="btn-primary text-xs" onClick={listen}>Nói thử {SECONDS} giây</button>}
-        {phase === "result" && verdict?.good && <button type="button" className="btn-primary text-xs" onClick={done}>Vào phỏng vấn</button>}
-        {phase === "result" && <button type="button" className={verdict?.good ? "underline" : "btn-primary text-xs"} onClick={listen}>Nói thử lại</button>}
-        {phase === "result" && !verdict?.good && <button type="button" className="underline" onClick={done}>Vẫn vào phỏng vấn</button>}
+        {phase === "ready" && <button type="button" className="btn-primary" onClick={listen}>Nói thử {SECONDS} giây</button>}
+        {phase === "result" && verdict?.good && <button type="button" className="btn-primary" onClick={done}>Vào phỏng vấn</button>}
+        {phase === "result" && <button type="button" className={verdict?.good ? "link" : "btn-primary"} onClick={listen}>Nói thử lại</button>}
+        {phase === "result" && !verdict?.good && <button type="button" className="link" onClick={done}>Vẫn vào phỏng vấn</button>}
         {phase !== "result" && !required && (
-          <button type="button" className="underline" onClick={done}>{camera ? "Quay lại phỏng vấn" : "Bỏ qua"}</button>
+          <button type="button" className="link" onClick={done}>{camera ? "Quay lại phỏng vấn" : "Bỏ qua"}</button>
         )}
       </div>
     </section>

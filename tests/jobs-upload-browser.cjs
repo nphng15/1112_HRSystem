@@ -17,9 +17,9 @@ const assert = require("node:assert/strict");
       return route.fulfill({ json: { results: [] } });
     });
     await page.goto("http://127.0.0.1:3381/jobs", { timeout: 60000 });
-    await page.getByText("Gắn trực tiếp vào vị trí").first().waitFor();
+    await page.getByRole("heading", { name: "Data Engineer" }).waitFor();
     const file = name => ({ name, mimeType: "text/plain", buffer: Buffer.from("cv") });
-    for (const [input, name, message] of [[0, "a.txt", /Đã nạp thành công CV a\.txt/], [1, "b.txt", /Nạp hàng loạt: 1\/1/]]) {
+    for (const [input, name, message] of [[0, "a.txt", /Đã thêm CV a\.txt/], [1, "b.txt", /Đã thêm 1\/1 CV/]]) {
       const refreshed = page.waitForResponse(r => r.url().includes("/screening/"));
       await page.locator("input[type=file]").nth(input).setInputFiles(file(name));
       await refreshed;

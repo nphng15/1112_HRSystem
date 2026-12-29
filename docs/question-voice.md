@@ -11,7 +11,7 @@ Nút ghi chỉ bật khi AI đọc xong, để giọng AI không lọt vào vide
 
 File giọng khoảng 60 MB và chỉ cần Internet lúc tải. Đặt `HR_TTS_DIR` nếu để ở thư mục khác. Phỏng vấn chỉ dùng tiếng Anh: câu hỏi đọc bằng giọng Anh, câu trả lời được Whisper chép lời theo tiếng Anh.
 
-Thiếu Piper hoặc thiếu file giọng thì phiên vẫn chạy bằng chữ; backend ghi log "Question voice unavailable". Trong Docker, cần gắn thư mục giọng vào container và đặt `HR_TTS_DIR`.
+Thiếu Piper hoặc thiếu file giọng thì phiên vẫn chạy bằng chữ; backend ghi log "Question voice unavailable". Docker image của backend đã có sẵn giọng này ở `/opt/tts`.
 
 ## Giấy phép
 

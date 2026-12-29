@@ -295,7 +295,9 @@ def create_session(conn: sqlite3.Connection, candidate_id: str, job_id: str,
 
 def get_session(conn: sqlite3.Connection, session_id: str) -> Optional[Dict[str, Any]]:
     row = conn.execute(
-        "SELECT * FROM interview_sessions WHERE session_id=?", (session_id,)
+        "SELECT s.*, c.full_name, j.title AS job_title FROM interview_sessions s"
+        " JOIN candidates c ON c.candidate_id = s.candidate_id"
+        " JOIN jobs j ON j.job_id = s.job_id WHERE s.session_id=?", (session_id,)
     ).fetchone()
     return _row_to_dict(row)
 
@@ -352,7 +354,8 @@ def list_sessions(conn: sqlite3.Connection,
     sql = (
         "SELECT s.session_id, s.status, s.mode, s.started_at, s.ended_at, s.created_at,"
         " c.candidate_id, c.full_name, c.email, j.job_id, j.title AS job_title,"
-        " f.s_final, f.is_discrepancy_flag,"
+        " f.s_cv, f.s_interview, f.alpha, f.beta, f.s_final, f.hr_override_score,"
+        " f.is_discrepancy_flag,"
         " l.token AS link_token, l.expires_at AS link_expires_at"
         " FROM interview_sessions s"
         " JOIN candidates c ON c.candidate_id = s.candidate_id"

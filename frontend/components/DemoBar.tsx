@@ -33,10 +33,10 @@ export default function DemoBar({ role }: { role?: "admin" | "hr" }) {
   return (
     <div role="group" aria-label="Chế độ demo"
       className="shrink-0 flex flex-wrap items-center justify-center gap-2 border-b border-edge bg-panel px-4 py-1.5 text-xs text-slate-300">
-      <span>Demo, đang xem với vai trò:</span>
+      <span className="hidden sm:inline">Bản demo, xem với vai trò</span>
       {ROLES.map(([id, label]) => (
         <button key={id} disabled={busy} aria-pressed={active === id} onClick={() => active !== id && choose(id)}
-          className={`rounded px-3 py-1 font-medium ${active === id ? "bg-accent text-white" : "border border-edge hover:bg-panelLight"}`}>
+          className={`rounded px-3 py-1 font-medium ${active === id ? "bg-accent text-white" : "hover:bg-panelLight"}`}>
           {label}
         </button>
       ))}
