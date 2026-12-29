@@ -34,7 +34,7 @@ export default function InterviewsPage() {
 
       {loading ? <Loading>Đang tải các phiên phỏng vấn…</Loading> : sessions.length === 0 ? (
         <p className="card p-10 text-center text-slate-400">
-          Chưa có phiên nào. Bạn tạo phiên cho ứng viên rồi gửi link cho họ.
+          Chưa có phiên phỏng vấn.
         </p>
       ) : (
         <ul className="card divide-y divide-edge">
@@ -58,7 +58,7 @@ export default function InterviewsPage() {
                   {s.status === "completed" && <Link href={`/interviews/${s.session_id}/report`} className="btn-primary">Báo cáo</Link>}
                 </div>
               </div>
-              {s.is_discrepancy_flag && <p className="text-danger-light">Điểm CV và điểm phỏng vấn lệch từ 35% trở lên. Nên đọc lại câu trả lời.</p>}
+              {s.is_discrepancy_flag && <p className="text-danger-light">Chênh lệch giữa điểm CV và điểm phỏng vấn từ 35% trở lên.</p>}
               {s.mode === "video" && s.status !== "completed" && <CandidateLink session={s} onChange={load} onError={setMsg} />}
             </li>
           ))}
@@ -87,7 +87,7 @@ function CandidateLink({ session, onChange, onError }: {
       await onChange();
       setCopied(false);
     } catch (e) {
-      onError(e instanceof Error ? e.message : "Không cập nhật được link.");
+      onError(e instanceof Error ? e.message : "Không thể cập nhật liên kết.");
     }
     setBusy(false);
   }
@@ -97,15 +97,15 @@ function CandidateLink({ session, onChange, onError }: {
       await navigator.clipboard.writeText(url);
       setCopied(true);
     } catch {
-      onError("Trình duyệt không cho sao chép tự động. Bấm vào ô link rồi nhấn Ctrl+C.");
+      onError("Không thể sao chép tự động. Chọn liên kết và sao chép thủ công.");
     }
   }
 
   if (!url) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-panelLight px-4 py-3">
-        <span>Phiên này chưa có link dùng được.</span>
-        <button className="btn-ghost" disabled={busy} onClick={() => run(() => renewLink(session.session_id))}>Tạo link</button>
+        <span>Chưa có liên kết hợp lệ.</span>
+        <button className="btn-ghost" disabled={busy} onClick={() => run(() => renewLink(session.session_id))}>Tạo liên kết</button>
       </div>
     );
   }
@@ -113,16 +113,16 @@ function CandidateLink({ session, onChange, onError }: {
   return (
     <div className="space-y-2 rounded-md bg-panelLight p-4">
       <div className="flex flex-wrap gap-2">
-        <input className="inp min-w-0 flex-1 basis-48" readOnly aria-label="Link phỏng vấn" value={url} onFocus={(e) => e.target.select()} />
-        <button className="btn-primary" onClick={copy}>{copied ? "Đã sao chép" : "Sao chép link"}</button>
+        <input className="inp min-w-0 flex-1 basis-48" readOnly aria-label="Liên kết phỏng vấn" value={url} onFocus={(e) => e.target.select()} />
+        <button className="btn-primary" onClick={copy}>{copied ? "Đã sao chép" : "Sao chép liên kết"}</button>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
-        <span>Gửi link này cho ứng viên. Hết hạn {expires}.</span>
+        <span>Liên kết riêng cho ứng viên. Hết hạn: {expires}.</span>
         <button className="link" disabled={busy} onClick={() => {
-          if (window.confirm("Link cũ sẽ hết tác dụng ngay. Tạo link mới?")) run(() => renewLink(session.session_id));
-        }}>Tạo link mới</button>
+          if (window.confirm("Tạo liên kết mới? Liên kết cũ sẽ hết hiệu lực ngay.")) run(() => renewLink(session.session_id));
+        }}>Tạo liên kết mới</button>
         <button className="link" disabled={busy} onClick={() => {
-          if (window.confirm("Ứng viên sẽ không vào được phiên này nữa. Thu hồi link?")) run(() => revokeLink(session.session_id));
+          if (window.confirm("Thu hồi liên kết? Ứng viên sẽ không thể truy cập bằng liên kết này.")) run(() => revokeLink(session.session_id));
         }}>Thu hồi</button>
       </div>
     </div>
@@ -206,10 +206,10 @@ function StartModal({ jobs, cands, onClose, onStarted }: {
             </select>
           </Field>
         </div>
-        <p className="text-slate-400">Phỏng vấn bằng tiếng Anh, ứng viên trả lời qua camera và micro. Link có hạn 7 ngày.</p>
+        <p className="text-slate-400">Phỏng vấn bằng tiếng Anh qua camera và micro. Liên kết có hiệu lực 7 ngày.</p>
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="btn-ghost">Hủy</button>
-          <button type="submit" disabled={busy} className="btn-primary">{busy ? "Đang soạn câu hỏi đầu tiên…" : "Tạo phiên và link"}</button>
+          <button type="submit" disabled={busy} className="btn-primary">{busy ? "Đang soạn câu hỏi đầu tiên…" : "Tạo phiên và liên kết"}</button>
         </div>
       </form>
     </Modal>

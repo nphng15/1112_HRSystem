@@ -29,14 +29,14 @@ export default function UsersPage() {
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
-    if (await run(() => createUser(form), `Đã tạo tài khoản ${form.username}. Hãy gửi mật khẩu cho người dùng.`)) {
+    if (await run(() => createUser(form), `Đã tạo tài khoản ${form.username}.`)) {
       setForm({ username: "", password: "", role: "hr" });
     }
   }
 
   return (
     <div className="page max-w-4xl">
-      <PageHeader title="Tài khoản" note="HR quản lý vị trí, CV và phỏng vấn. Admin có thêm quyền tạo tài khoản, đổi model và xóa dữ liệu." />
+      <PageHeader title="Tài khoản" note="HR quản lý vị trí tuyển dụng, CV và phỏng vấn. Quản trị viên có thêm quyền quản lý tài khoản, cấu hình mô hình và xóa dữ liệu." />
 
       {msg && <Notice error={msg.error} onClose={() => setMsg(null)}>{msg.text}</Notice>}
 
@@ -56,7 +56,7 @@ export default function UsersPage() {
           <select className="inp" value={form.role}
             onChange={(e) => setForm({ ...form, role: e.target.value as User["role"] })}>
             <option value="hr">HR</option>
-            <option value="admin">Admin</option>
+            <option value="admin">Quản trị viên</option>
           </select>
         </label>
         <button className="btn-primary">Tạo tài khoản</button>
@@ -69,7 +69,7 @@ export default function UsersPage() {
               {u.username}
             </span>
             {u.user_id === me?.user_id ? (
-              <span className="text-slate-400">{u.role === "admin" ? "Admin" : "HR"} · tài khoản của bạn</span>
+              <span className="text-slate-400">{u.role === "admin" ? "Quản trị viên" : "HR"} · tài khoản của bạn</span>
             ) : reset?.id === u.user_id ? (
               <form className="flex items-center gap-2" onSubmit={async (e) => {
                 e.preventDefault();
@@ -87,7 +87,7 @@ export default function UsersPage() {
                   <select className="inp" aria-label={`Quyền của ${u.username}`} value={u.role}
                     onChange={(e) => run(() => updateUser(u.user_id, { role: e.target.value as User["role"] }), `Đã đổi quyền của ${u.username}.`)}>
                     <option value="hr">HR</option>
-                    <option value="admin">Admin</option>
+                    <option value="admin">Quản trị viên</option>
                   </select>
                 </div>
                 <button className="btn-ghost" onClick={() => setReset({ id: u.user_id, password: "" })}>Đặt lại mật khẩu</button>

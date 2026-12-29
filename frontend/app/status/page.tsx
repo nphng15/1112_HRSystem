@@ -38,9 +38,9 @@ export default function StatusPage() {
 
   return (
     <div className="page">
-      <PageHeader title="Trạng thái hệ thống" note={`Phiên bản ${s.version}. Tự cập nhật mỗi 5 giây, lần cuối ${at}.`} />
+      <PageHeader title="Trạng thái hệ thống" note={`Phiên bản ${s.version}. Cập nhật mỗi 5 giây. Lần gần nhất: ${at}.`} />
       {err ? <Notice error>Mất kết nối máy chủ: {err}</Notice>
-        : <Notice error={!s.ok}>{s.ok ? "Các dịch vụ chính đang chạy." : "Có dịch vụ đang dừng, xem bảng bên dưới."}</Notice>}
+        : <Notice error={!s.ok}>{s.ok ? "Các dịch vụ chính đang chạy." : "Một số dịch vụ không hoạt động."}</Notice>}
 
       <section className="card">
         <h2 className="border-b border-edge px-5 py-4 text-base font-semibold text-strong">Dịch vụ</h2>
@@ -52,7 +52,7 @@ export default function StatusPage() {
                 <p className="break-all text-xs text-slate-400">{[sv.backend || sv.provider, sv.model].filter(Boolean).join(", ")}</p>
               </div>
               <span className={`badge ${sv.ok ? "bg-teal-muted text-teal-light" : OPTIONAL.includes(sv.name) ? "bg-panelLight text-slate-400" : "bg-danger-muted text-danger-light"}`}>
-                {sv.ok ? "Đang chạy" : OPTIONAL.includes(sv.name) ? "Không dùng" : "Đang dừng"}
+                {sv.ok ? "Đang chạy" : OPTIONAL.includes(sv.name) ? "Không dùng" : "Không hoạt động"}
               </span>
               <span className="w-20 text-right tabular-nums text-slate-400">{sv.ms} ms</span>
             </li>

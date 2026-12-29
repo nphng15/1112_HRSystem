@@ -66,7 +66,7 @@ export default function VideoAnswer({token, question, opened, onCheckDevice, onO
   }
 
   useEffect(() => {
-    const leave = () => reset("Bạn vừa rời trang nên camera đã tắt.");
+    const leave = () => reset("Camera đã tắt khi rời trang.");
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
@@ -182,7 +182,7 @@ export default function VideoAnswer({token, question, opened, onCheckDevice, onO
       if (id !== generation.current || stale(e)) return;
       // Máy chủ không đọc được video này, gửi lại cũng vô ích.
       if ([413, 415, 422].includes(statusOf(e) ?? 0)) return reset("Video bị lỗi, hệ thống không đọc được.");
-      setError(`Không gửi được (${e instanceof Error ? e.message : "lỗi mạng"}). Câu trả lời vẫn còn trên máy bạn, hãy bấm Gửi lại.`);
+      setError(`Không gửi được (${e instanceof Error ? e.message : "lỗi mạng"}). Vui lòng giữ trang này mở và gửi lại.`);
       setPhase("failed");
     }
   }
@@ -192,17 +192,17 @@ export default function VideoAnswer({token, question, opened, onCheckDevice, onO
       {phase === "idle" && !error && (
         <div>
           <p className="text-base font-semibold text-strong">
-            {opened ? `Bạn đang làm dở câu ${question}` : question > 1 ? "Câu hỏi tiếp theo đã sẵn sàng" : "Câu hỏi đầu tiên đã sẵn sàng"}
+            {opened ? `Câu ${question} chưa hoàn tất` : question > 1 ? "Câu hỏi tiếp theo đã sẵn sàng" : "Câu hỏi đầu tiên đã sẵn sàng"}
           </p>
           <p>{opened
-            ? "Bạn được trả lời lại từ đầu, nhưng mỗi câu chỉ một lần."
-            : question > 1 ? "Bạn có thể nghỉ một chút. Bấm nút là AI đọc câu hỏi, đọc xong camera ghi ngay."
-            : "AI đọc xong câu hỏi thì camera bắt đầu ghi. Hết 2 phút, hệ thống tự gửi câu trả lời."}</p>
+            ? "Nếu có sự cố, mỗi câu được ghi lại từ đầu tối đa một lần."
+            : question > 1 ? "Hệ thống bắt đầu ghi hình sau khi đọc xong câu hỏi."
+            : "Sau khi AI đọc xong, hệ thống tự ghi hình và gửi câu trả lời khi hết giờ. Không thể xem lại trước khi gửi."}</p>
         </div>
       )}
       <video ref={preview} className={live ? "max-h-56 w-full max-w-sm rounded-lg bg-black" : "hidden"} muted autoPlay playsInline />
       {error && <p role="alert" className="text-danger-light">{error}</p>}
-      {phase === "idle" && error && opened && <p>Bạn được trả lời lại từ đầu, nhưng mỗi câu chỉ một lần.</p>}
+      {phase === "idle" && error && opened && <p>Nếu có sự cố, mỗi câu được ghi lại từ đầu tối đa một lần.</p>}
       <div className="flex gap-3 items-center flex-wrap" aria-live="polite">
         {phase === "idle" && <>
           <button className="btn-primary" onClick={begin}>
@@ -222,7 +222,7 @@ export default function VideoAnswer({token, question, opened, onCheckDevice, onO
       {phase === "record" && (
         <p className={left <= 15 ? "text-danger-light" : ""}>
           <span role="timer" className="tabular-nums">● Đang ghi, còn {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span>
-          {voice.state === "failed" && ". Không phát được tiếng, bạn đọc câu hỏi trên màn hình nhé."}
+          {voice.state === "failed" && ". Không thể phát âm thanh. Vui lòng đọc câu hỏi trên màn hình."}
         </p>
       )}
     </section>
@@ -243,8 +243,8 @@ function Waiting() {
       <div className="space-y-1">
         <p className="text-base font-semibold text-strong">Đang xử lý câu trả lời</p>
         <p>{seconds < 30
-          ? "Thường mất 15 đến 30 giây. Bạn đừng đóng hay tải lại trang."
-          : "Lần này lâu hơn mọi khi, nhưng hệ thống vẫn đang chạy. Bạn không cần gửi lại."}</p>
+          ? "Thời gian dự kiến: 15 đến 30 giây. Vui lòng giữ trang này mở."
+          : "Thời gian xử lý lâu hơn dự kiến. Vui lòng giữ trang này mở."}</p>
         <p aria-hidden="true" className="tabular-nums text-slate-400">Đã chờ {seconds} giây</p>
       </div>
     </div>

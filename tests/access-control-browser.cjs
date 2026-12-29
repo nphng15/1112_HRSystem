@@ -40,11 +40,11 @@ const assert = require("node:assert/strict");
     await login(hr, "lan", "lan-password");
     await hr.getByText("lan · HR").waitFor();
     assert.equal(new URL(hr.url()).origin, base);
-    for (const name of ["Tài khoản", "Cấu hình model", "Trạng thái hệ thống", "Chạy thử từng bước"]) {
+    for (const name of ["Tài khoản", "Cấu hình mô hình", "Trạng thái hệ thống", "Chạy thử từng bước"]) {
       assert.equal(await hr.getByRole("link", { name }).count(), 0, name);
     }
     await hr.goto(`${base}/settings`);
-    await hr.getByText("Chỉ Admin được dùng trang này.").waitFor();
+    await hr.getByText("Trang này chỉ dành cho quản trị viên.").waitFor();
 
     // HR chọn model cho lần xếp hạng của mình mà không đổi model mặc định.
     const make = (path, data) => hr.request.post(`${base}/api/v1${path}`, data);
@@ -52,15 +52,15 @@ const assert = require("node:assert/strict");
     await make("/resumes", { multipart: { job_id: job, full_name: "Test Person",
       file: { name: "cv.txt", mimeType: "text/plain", buffer: Buffer.from("Spark and SQL engineer") } } });
     await hr.goto(`${base}/jobs`);
-    await hr.getByLabel("Chọn model matching").selectOption("confit-v2");
-    assert.equal(await hr.getByLabel("Chọn model matching").inputValue(), "confit-v2");
+    await hr.getByLabel("Chọn mô hình xếp hạng").selectOption("confit-v2");
+    assert.equal(await hr.getByLabel("Chọn mô hình xếp hạng").inputValue(), "confit-v2");
     assert.equal((await (await hr.request.get(`${base}/api/v1/ranker/config`)).json()).ranker, "greedy");
 
     // Tạo phiên: link hiện ngay trong danh sách và sao chép được.
     await hr.goto(`${base}/interviews`);
     await hr.getByRole("button", { name: "Tạo phiên phỏng vấn" }).click();
-    await hr.getByRole("button", { name: "Tạo phiên và link" }).click();
-    await hr.getByRole("button", { name: "Sao chép link" }).click();
+    await hr.getByRole("button", { name: "Tạo phiên và liên kết" }).click();
+    await hr.getByRole("button", { name: "Sao chép liên kết" }).click();
     await hr.getByRole("button", { name: "Đã sao chép" }).waitFor();
     const link = await hr.evaluate(() => navigator.clipboard.readText());
     assert.match(link, /^http:\/\/127\.0\.0\.1:3381\/phong-van\/[\w-]{43}$/);
@@ -77,17 +77,17 @@ const assert = require("node:assert/strict");
     await guest.waitForURL("**/login?next=%2Finterviews");
 
     // Link mới thay link cũ; thu hồi thì không vào được nữa.
-    await hr.getByRole("button", { name: "Tạo link mới" }).click();
-    await hr.waitForFunction(old => document.querySelector('[aria-label="Link phỏng vấn"]')?.value !== old, link);
-    const renewed = await hr.getByLabel("Link phỏng vấn").inputValue();
+    await hr.getByRole("button", { name: "Tạo liên kết mới" }).click();
+    await hr.waitForFunction(old => document.querySelector('[aria-label="Liên kết phỏng vấn"]')?.value !== old, link);
+    const renewed = await hr.getByLabel("Liên kết phỏng vấn").inputValue();
     await guest.goto(link);
-    await guest.getByText("Link phỏng vấn không đúng hoặc đã bị thu hồi.").waitFor();
+    await guest.getByText("Liên kết phỏng vấn không đúng hoặc đã bị thu hồi.").waitFor();
     await guest.goto(renewed);
     await guest.getByText("Phỏng vấn: Data Engineer").waitFor();
     await hr.getByRole("button", { name: "Thu hồi" }).click();
-    await hr.getByRole("button", { name: "Tạo link", exact: true }).waitFor();
+    await hr.getByRole("button", { name: "Tạo liên kết", exact: true }).waitFor();
     await guest.reload();
-    await guest.getByText("Link phỏng vấn không đúng hoặc đã bị thu hồi.").waitFor();
+    await guest.getByText("Liên kết phỏng vấn không đúng hoặc đã bị thu hồi.").waitFor();
 
     // Khóa tài khoản: HR bị đưa ra ngay ở request kế tiếp.
     await admin.getByRole("button", { name: "Khóa" }).click();

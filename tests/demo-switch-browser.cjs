@@ -15,17 +15,17 @@ const assert = require("node:assert/strict");
     const shot = name => process.env.SHOT_DIR && page.screenshot({ path: `${process.env.SHOT_DIR}/${name}.png` });
 
     await page.goto(`${base}/login`, { timeout: 60000 });
-    await role("Admin").click();
+    await role("Quản trị viên").click();
     await page.waitForURL("**/interviews");
-    await active("Admin");
-    await page.getByRole("link", { name: "Cấu hình model" }).click();
+    await active("Quản trị viên");
+    await page.getByRole("link", { name: "Cấu hình mô hình" }).click();
     await page.waitForURL("**/settings");
     await shot("demo-admin");
 
     await role("HR").click();
     await active("HR");
-    await page.getByText("Chỉ Admin được dùng trang này.").waitFor();
-    assert.equal(await page.getByRole("link", { name: "Cấu hình model" }).count(), 0);
+    await page.getByText("Trang này chỉ dành cho quản trị viên.").waitFor();
+    assert.equal(await page.getByRole("link", { name: "Cấu hình mô hình" }).count(), 0);
     await shot("demo-hr");
 
     await role("Ứng viên").click();

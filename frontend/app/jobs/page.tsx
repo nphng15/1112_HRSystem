@@ -60,7 +60,7 @@ export default function JobsPage() {
       setRankerCfg(updated);
       setActiveRanker(updated.ranker);
       const label = updated.rankers.find((r) => r.id === updated.ranker)?.label || updated.ranker;
-      say(updated.available ? `Đã chuyển sang model ${label}.` : `Đã chọn ${label} nhưng máy chủ chưa có file model.`, !updated.available);
+      say(updated.available ? `Đã chuyển sang mô hình ${label}.` : `Đã chọn ${label} nhưng máy chủ chưa có tệp mô hình.`, !updated.available);
     } catch (e: any) {
       say(e.message, true);
     } finally {
@@ -145,9 +145,9 @@ export default function JobsPage() {
                 <h2 className="text-base font-semibold text-strong">Bảng xếp hạng</h2>
                 <div className="flex flex-wrap items-end gap-3">
                   <Field label="Model" className="min-w-[12rem] flex-1">
-                    <select aria-label="Chọn model matching" value={activeRanker} disabled={screening || swapping}
+                    <select aria-label="Chọn mô hình xếp hạng" value={activeRanker} disabled={screening || swapping}
                       onChange={(e) => swapRanker(e.target.value)} className="inp">
-                      {rankers.map((rk) => <option key={rk.id} value={rk.id}>{rk.label}{rk.available ? "" : " (chưa có model)"}</option>)}
+                      {rankers.map((rk) => <option key={rk.id} value={rk.id}>{rk.label}{rk.available ? "" : " (chưa có mô hình)"}</option>)}
                     </select>
                   </Field>
                   <Field label="Số CV" className="w-28">
@@ -262,10 +262,10 @@ function NewJobForm({ onCreated, onClose }: { onCreated: (j: Job) => void; onClo
         <Field label="Mô tả công việc"><textarea rows={3} {...text("description")} /></Field>
         <Field label="Kỹ năng yêu cầu" hint="Cách nhau bằng dấu phẩy"><input placeholder="Python, PyTorch, Docker" {...text("required_skills")} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Kỹ năng bắt buộc" hint="AI hỏi trước"><input {...text("must_have_skills")} /></Field>
-          <Field label="Kỹ năng ưu tiên" hint="AI hỏi thêm nếu còn câu"><input {...text("nice_to_have")} /></Field>
+          <Field label="Kỹ năng bắt buộc" hint="Ưu tiên khi đặt câu hỏi"><input {...text("must_have_skills")} /></Field>
+          <Field label="Kỹ năng ưu tiên" hint="Ưu tiên sau kỹ năng bắt buộc"><input {...text("nice_to_have")} /></Field>
         </div>
-        <Field label="Giới thiệu công ty" hint="AI dùng để đặt câu hỏi sát bối cảnh"><textarea rows={2} {...text("company_context")} /></Field>
+        <Field label="Giới thiệu công ty" hint="Thông tin dùng để soạn câu hỏi phỏng vấn"><textarea rows={2} {...text("company_context")} /></Field>
         <Field label={`Tỷ trọng điểm: CV ${percent(f.alpha)}, phỏng vấn ${percent(f.beta)}`}>
           <input type="range" min="0" max="1" step="0.05" value={f.alpha} className="w-full accent-[rgb(var(--accent))]"
             onChange={(e) => setF({ ...f, alpha: +e.target.value, beta: Number((1 - +e.target.value).toFixed(2)) })} />
@@ -327,14 +327,14 @@ function AddCv({ job, onDone }: { job: Job; onDone: (msg: string, error?: boolea
         <h3 className="font-medium text-strong">Thêm một CV</h3>
         <input className="inp" aria-label="Họ tên ứng viên" placeholder="Họ tên ứng viên" value={name} onChange={(e) => setName(e.target.value)} />
         <input className="inp" aria-label="Email ứng viên" placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <FileButton busy={!!busy} label={busy === "one" ? "Đang đọc CV…" : "Chọn file CV"} onChange={one} />
+        <FileButton busy={!!busy} label={busy === "one" ? "Đang đọc CV…" : "Chọn tệp CV"} onChange={one} />
       </div>
       <div className="flex flex-col gap-3">
         <h3 className="font-medium text-strong">Thêm nhiều CV</h3>
         <p className="text-slate-400">
-          Chọn nhiều file cùng lúc, dạng PDF, DOCX hoặc TXT. Tên, email và số điện thoại trong nội dung CV được che trước khi chấm.
+          Định dạng hỗ trợ: PDF, DOCX, TXT. Tên, email và số điện thoại trong nội dung CV được che trước khi chấm.
         </p>
-        <FileButton busy={!!busy} multiple label={busy === "many" ? "Đang thêm…" : "Chọn nhiều file"} onChange={many} />
+        <FileButton busy={!!busy} multiple label={busy === "many" ? "Đang thêm…" : "Chọn nhiều tệp"} onChange={many} />
         {detail && <p role="status" className="break-words text-xs text-slate-300">{detail}</p>}
       </div>
     </div>

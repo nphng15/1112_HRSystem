@@ -9,16 +9,16 @@ import type { Transcript, Evaluation, FusionResult, Explainability, InterviewSes
 import { Field, Loading, Modal, Notice, PageHeader, ScoreMix, flagReason, personName, score } from "@/components/ui";
 
 const ACTIONS: Record<string, string> = {
-  start_interview: "Tạo phiên", create_link: "Tạo link", revoke_link: "Thu hồi link", anti_cheat: "Đánh dấu cách nhập bất thường",
+  start_interview: "Tạo phiên", create_link: "Tạo liên kết", revoke_link: "Thu hồi liên kết", anti_cheat: "Đánh dấu cách nhập bất thường",
   run_fusion: "Tính điểm tổng", override_score: "Sửa điểm tổng",
 };
 
 /** Ghi chú do bộ chấm theo luật để lại; ghi chú của LLM giữ nguyên. */
 function answerNote(text: string) {
   const rule = text.match(/^heuristic.*: (\d+) words, (\d+) jd-skill hits$/);
-  if (rule) return `Chấm theo luật có sẵn: ${rule[1]} từ, nhắc tới ${rule[2]} kỹ năng của vị trí.`;
-  if (text === "empty answer") return "Không trả lời nên được 0 điểm.";
-  if (text.startsWith("evaluation_unavailable")) return "LLM trả kết quả hỏng nên câu này chưa được chấm.";
+  if (rule) return `${rule[1]} từ · ${rule[2]} kỹ năng liên quan · Chấm theo quy tắc`;
+  if (text === "empty answer") return "Câu trả lời trống: 0 điểm.";
+  if (text.startsWith("evaluation_unavailable")) return "Chưa thể chấm điểm do phản hồi của mô hình không hợp lệ.";
   return text;
 }
 
@@ -103,9 +103,9 @@ export default function ReportPage() {
 
       {err && <Notice error onClose={() => setErr("")}>{err}</Notice>}
       {f?.is_discrepancy_flag && (
-        <Notice error>Điểm CV và điểm phỏng vấn lệch {f.delta_pct}%, vượt ngưỡng 35%. Hãy đọc lại các câu trả lời trước khi quyết định.</Notice>
+        <Notice error>Điểm CV và điểm phỏng vấn lệch {f.delta_pct}%. Ngưỡng cảnh báo: 35%.</Notice>
       )}
-      {flagged > 0 && <Notice error>{flagged} câu trả lời bị gắn cờ. Lý do ghi ngay dưới câu trả lời.</Notice>}
+      {flagged > 0 && <Notice error>{flagged} câu trả lời cần xem xét.</Notice>}
 
       {editing && (
         <Override sessionId={session_id} onClose={() => setEditing(false)} onSaved={(fusion) => {
@@ -140,8 +140,7 @@ export default function ReportPage() {
           <h2 className="text-lg font-semibold text-strong">Câu hỏi và trả lời</h2>
           {(Object.keys(confidence).length > 0 || signals.size > 0) && (
             <p className="mt-1 max-w-3xl text-slate-400">
-              Điểm tuyển dụng không tính độ tự tin, thời gian im lặng và số lần rời trang. Độ tự tin đang thử nghiệm: chưa kiểm chứng
-              được điểm cao có đúng là tự tin hơn, và câu trả lời dài thường bị chấm thấp hơn.
+              Các chỉ số hành vi và độ tự tin chỉ mang tính tham khảo, không ảnh hưởng đến điểm tuyển dụng.
             </p>
           )}
         </div>
@@ -177,7 +176,7 @@ export default function ReportPage() {
                 </li>
               ))}
             </ul>
-          ) : <p className="text-slate-400">CV không có kỹ năng nào khớp với yêu cầu của vị trí.</p>}
+          ) : <p className="text-slate-400">Chưa tìm thấy kỹ năng phù hợp trong kết quả đối chiếu CV.</p>}
           {parts && (
             <dl className="flex flex-wrap gap-x-8 gap-y-3 border-t border-edge pt-4">
               {([["Hạng CV", parts.rank ?? "–"], ["Nội dung (SBERT)", score(parts.s_cv_sbert)], ["Kỹ năng (Greedy)", score(parts.s_cv_greedy)],
@@ -270,12 +269,23 @@ function TurnScore({ evaluation: e, confidence, flagged, signal }: {
         )}
         {e.rationale && !flagged && <p className="break-words text-xs text-slate-400">{answerNote(String(e.rationale))}</p>}
       </>}
-      {confidence && <p className="border-t border-edge pt-3 text-xs text-slate-300">Độ tự tin: {confidenceLabel(confidence)}</p>}
+      {confidence && (
+        <div className="border-t border-edge pt-3 text-xs text-slate-300">
+          <p>Độ tự tin: {confidenceLabel(confidence)}</p>
+          <details className="mt-1">
+            <summary className="link"><span aria-hidden="true">ⓘ </span>Thông tin về độ tự tin</summary>
+            <p className="mt-2 leading-relaxed">
+              Chưa xác minh liệu điểm cao hơn có phản ánh mức độ tự tin cao hơn hay không.
+              Câu trả lời dài thường bị chấm thấp hơn.
+            </p>
+          </details>
+        </div>
+      )}
       {signal && (
         <p className="border-t border-edge pt-3 text-xs text-slate-300">
-          {[signal.silence_seconds != null && `Im lặng ${Math.round(signal.silence_seconds)} giây rồi mới nói.`,
-            signal.away > 0 ? `Rời trang ${signal.away} lần.` : "Không rời trang.",
-            signal.restarts > 0 && "Trả lời lại từ đầu một lần."].filter(Boolean).join(" ")}
+          {[signal.silence_seconds != null && `Thời gian trước khi nói: ${Math.round(signal.silence_seconds)} giây`,
+            `Rời cửa sổ phỏng vấn: ${signal.away} lần`,
+            signal.restarts > 0 && "Ghi lại: 1 lần"].filter(Boolean).join(" · ")}
         </p>
       )}
     </div>
@@ -286,5 +296,5 @@ function confidenceLabel(row: VideoScore) {
   if (row.status === "pending") return "Đang chờ chấm sau phỏng vấn…";
   if (row.status !== "ready" || row.score == null) return "Không có kết quả";
   const level = row.score >= 1.5 ? "Cao tương đối" : "Thấp tương đối";
-  return `${level} (${row.score.toLocaleString("vi-VN")}/3), chưa kiểm chứng`;
+  return `${level} (${row.score.toLocaleString("vi-VN")}/3) · Thử nghiệm`;
 }

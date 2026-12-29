@@ -23,14 +23,14 @@ const PROVIDERS: Record<
 > = {
   ollama: {
     label: "Ollama (trên máy)",
-    hint: "Model nhỏ chạy ngay trên máy chủ, ví dụ gemma3:4b hoặc qwen2.5:3b.",
+    hint: "Chạy mô hình trên máy chủ, ví dụ gemma3:4b hoặc qwen2.5:3b.",
     needKey: false,
     needUrl: true,
     ph: { url: "http://localhost:11434", model: "gemma3:4b" },
   },
   lmstudio: {
     label: "LM Studio",
-    hint: "Máy chủ LM Studio trên máy, dùng model bạn đã tải.",
+    hint: "Sử dụng mô hình đã tải trong LM Studio.",
     needKey: false,
     needUrl: true,
     ph: { url: "http://localhost:1234/v1", model: "local-model" },
@@ -58,7 +58,7 @@ const PROVIDERS: Record<
   },
   rule: {
     label: "Không dùng LLM",
-    hint: "Hỏi và chấm theo luật có sẵn. Chạy được ngay nhưng kém chính xác hơn LLM.",
+    hint: "Dùng câu hỏi mẫu và chấm theo quy tắc. Chỉ dùng để chạy thử.",
     needKey: false,
     needUrl: false,
     ph: {},
@@ -148,7 +148,7 @@ export default function SettingsPage() {
       });
       setRankerCfg(updated);
       setRankerMsg(
-        updated.available ? "Đã đổi model xếp hạng." : "Đã đổi, nhưng không tìm thấy file model ở đường dẫn này."
+        updated.available ? "Đã đổi mô hình xếp hạng." : "Đã đổi, nhưng không tìm thấy tệp mô hình ở đường dẫn này."
       );
       setRankerErr(!updated.available);
     } catch (e: any) {
@@ -179,7 +179,7 @@ export default function SettingsPage() {
       await load();
       const updated = await getLLMConfig();
       setMsgErr(!updated.available && provider !== "rule");
-      setMsg(provider === "rule" ? "Đã lưu. Hệ thống hỏi và chấm theo luật có sẵn." : updated.available ? `Đã lưu. Đang dùng ${updated.backend}.` : "Đã lưu nhưng chưa kết nối được LLM. Kiểm tra địa chỉ, API key và tên model.");
+      setMsg(provider === "rule" ? "Đã lưu. Hệ thống dùng câu hỏi mẫu và chấm theo quy tắc." : updated.available ? `Đã lưu. Đang dùng ${updated.backend}.` : "Đã lưu nhưng chưa kết nối được LLM. Kiểm tra địa chỉ, API key và tên mô hình.");
     } catch (e: any) {
       setMsgErr(true);
       setMsg(e.message);
@@ -193,19 +193,19 @@ export default function SettingsPage() {
 
   return (
     <div className="page max-w-4xl">
-      <PageHeader title="Cấu hình model" note="Bấm lưu là áp dụng ngay cho mọi người dùng." />
+      <PageHeader title="Cấu hình mô hình" note="Cấu hình áp dụng cho toàn hệ thống sau khi lưu." />
 
       <section className="card space-y-5 p-6">
         <div>
-          <h2 className="text-base font-semibold text-strong">Model xếp hạng CV</h2>
-          {activeRanker && <p className="mt-1 text-slate-400">Đang dùng {activeRanker.label}{activeRanker.available ? "" : ", nhưng máy chủ chưa có file model"}.</p>}
+          <h2 className="text-base font-semibold text-strong">Mô hình xếp hạng CV</h2>
+          {activeRanker && <p className="mt-1 text-slate-400">Đang dùng {activeRanker.label}{activeRanker.available ? "" : ", nhưng máy chủ chưa có tệp mô hình"}.</p>}
         </div>
         <form onSubmit={applyRanker} className="space-y-4">
           <fieldset className="grid gap-3 sm:grid-cols-2">
-            <legend className="sr-only">Model xếp hạng CV</legend>
+            <legend className="sr-only">Mô hình xếp hạng CV</legend>
             {(rankerCfg?.rankers || []).map((rk) => (
               <Choice key={rk.id} name="ranker" checked={ranker === rk.id} onChange={() => setRanker(rk.id)}
-                label={rk.label} note={rk.available ? "Sẵn sàng" : "Chưa có file model"} />
+                label={rk.label} note={rk.available ? "Sẵn sàng" : "Chưa có tệp mô hình"} />
             ))}
           </fieldset>
           {chosen?.hint && <p className="text-slate-400">{chosen.hint}</p>}
@@ -215,12 +215,12 @@ export default function SettingsPage() {
             </Field>
           )}
           {ranker === "fsegnn-pjf" && (
-            <Field label="File checkpoint" hint="Biến môi trường FSEGNN_PJF_MODEL_PATH">
+            <Field label="Tệp checkpoint" hint="Biến môi trường FSEGNN_PJF_MODEL_PATH">
               <input className="inp" value={fsegnnPath} onChange={(e) => setFsegnnPath(e.target.value)} placeholder="fsegnn_pjf/fsegnn_pjf.pt" />
             </Field>
           )}
           {rankerMsg && <Notice error={rankerErr}>{rankerMsg}</Notice>}
-          <button type="submit" disabled={rankerBusy} className="btn-primary">{rankerBusy ? "Đang đổi…" : "Dùng model này"}</button>
+          <button type="submit" disabled={rankerBusy} className="btn-primary">{rankerBusy ? "Đang đổi…" : "Áp dụng mô hình"}</button>
         </form>
       </section>
 
@@ -230,8 +230,8 @@ export default function SettingsPage() {
           <p className="mt-1 text-slate-400">
             Dùng để đặt câu hỏi và chấm nội dung câu trả lời. {cfg && (cfg.available
               ? `Đang dùng ${cfg.backend}.`
-              : cfg.provider === "rule" ? "Đang hỏi và chấm theo luật có sẵn, không dùng LLM."
-              : "Hiện chưa kết nối được LLM nên hệ thống hỏi và chấm theo luật có sẵn, kém chính xác hơn.")}
+              : cfg.provider === "rule" ? "Đang dùng câu hỏi mẫu và chấm theo quy tắc, không dùng LLM."
+              : "Không thể kết nối với LLM. Hệ thống tạm dùng câu hỏi mẫu và chấm theo quy tắc.")}
           </p>
         </div>
         <form onSubmit={apply} className="space-y-4">
@@ -252,7 +252,7 @@ export default function SettingsPage() {
               <input className="inp" type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={pv.ph.key} />
             </Field>
           )}
-          {provider !== "rule" && <Field label="Tên model" hint={models.length > 0 ? `Tìm thấy ${models.length} model, bấm vào ô để chọn` : undefined}>
+          {provider !== "rule" && <Field label="Tên mô hình" hint={models.length > 0 ? `${models.length} mô hình khả dụng` : undefined}>
             <input className="inp" list="llm-models" value={model} onChange={(e) => setModel(e.target.value)} placeholder={pv.ph.model} />
           </Field>}
           <datalist id="llm-models">{models.map((m) => <option key={m} value={m} />)}</datalist>

@@ -182,7 +182,7 @@ def _rationale_text(fusion: Dict[str, Any], n_cv_ev: int,
         f"Điểm phỏng vấn là trung bình của {len(scored)} câu trả lời"
         + (f" ({', '.join(notes)})." if notes else "."),
         f"Hai điểm lệch nhau {fusion.get('delta_pct')}%, "
-        + (f"vượt ngưỡng {DISCREPANCY_THRESHOLD_PCT:.0f}% nên HR cần đọc lại câu trả lời trước khi quyết định."
+        + (f"đạt ngưỡng cảnh báo {DISCREPANCY_THRESHOLD_PCT:.0f}%."
            if flag else f"dưới ngưỡng {DISCREPANCY_THRESHOLD_PCT:.0f}%."),
     ]
     return " ".join(parts)

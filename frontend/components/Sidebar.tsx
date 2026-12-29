@@ -11,7 +11,7 @@ const NAV = [
   { href: "/jobs", label: "Xếp hạng CV", d: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h4" },
   { href: "/interviews", label: "Phỏng vấn", d: "M3 7h12v10H3zM15 11l6-3v8l-6-3" },
   { href: "/users", label: "Tài khoản", d: "M12 11a4 4 0 100-8 4 4 0 000 8zM4 21a8 8 0 0116 0" },
-  { href: "/settings", label: "Cấu hình model", d: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4" },
+  { href: "/settings", label: "Cấu hình mô hình", d: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4" },
   { href: "/status", label: "Trạng thái hệ thống", d: "M3 12h4l3-7 4 14 3-7h4" },
   { href: "/test", label: "Chạy thử từng bước", d: "M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3" },
 ];
@@ -54,7 +54,7 @@ export default function Sidebar() {
           </>}
         </nav>
         <div className="mt-5 space-y-3 border-t border-white/15 px-5 pt-4 md:mt-auto md:pb-2">
-          {offline && <p role="status" className="text-xs text-white">Máy chủ không phản hồi. Kiểm tra backend rồi tải lại trang.</p>}
+          {offline && <p role="status" className="text-xs text-white">Máy chủ không phản hồi. Vui lòng tải lại trang.</p>}
           <Account />
         </div>
       </div>
@@ -86,7 +86,7 @@ function Account() {
   return (
     <div className="space-y-1.5">
       <div className="truncate font-medium" title={user?.username}>
-        {user?.username} · {user?.role === "admin" ? "Admin" : "HR"}
+        {user?.username} · {user?.role === "admin" ? "Quản trị viên" : "HR"}
       </div>
       <ThemeToggle className={action} />
       <button className={action} onClick={() => { setOpen(!open); setMsg(""); }}>Đổi mật khẩu</button>

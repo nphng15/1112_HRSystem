@@ -80,7 +80,7 @@ function tone() {
       // Without a voice the text is enough.
       state.fail = true;
       await button("Câu hỏi tiếp theo").click();
-      await page.getByText(/Không phát được tiếng/).waitFor();
+      await page.getByText(/Không thể phát âm thanh/).waitFor();
       await page.getByText(/Đang ghi/).waitFor();
     });
     await room("voice", async ({ page, button, state }) => {

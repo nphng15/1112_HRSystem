@@ -30,7 +30,7 @@ function judge(level: number | null): Verdict {
   if (level === null) return {good: false, text: "Không nghe thấy giọng nói. Có thể micro đang tắt tiếng hoặc máy chọn nhầm micro."};
   if (level < QUIET) return {good: false, text: "Giọng nói quá nhỏ. Hãy ngồi gần micro hơn hoặc tăng âm lượng micro trong cài đặt máy."};
   if (level > LOUD) return {good: false, text: "Giọng nói quá to. Hãy ngồi xa micro hơn hoặc giảm âm lượng micro trong cài đặt máy."};
-  return {good: true, text: "Âm lượng phù hợp. Bạn nghe lại, thấy rõ tiếng và không ồn thì vào phỏng vấn."};
+  return {good: true, text: "Âm lượng phù hợp. Nghe lại bản ghi để kiểm tra tạp âm."};
 }
 
 type Props = {
@@ -93,7 +93,7 @@ export default function DeviceCheck({camera, required, onDone}: Props) {
       stream.current = media;
       media.getTracks().forEach(t => {
         t.onended = () => {
-          if (id === generation.current) fail("Camera hoặc micro vừa bị ngắt. Bạn cắm lại rồi thử lại.");
+          if (id === generation.current) fail("Thiết bị đã ngắt kết nối. Kiểm tra kết nối rồi thử lại.");
         };
       });
       if (preview.current) preview.current.srcObject = camera ? media : null;
@@ -161,13 +161,17 @@ export default function DeviceCheck({camera, required, onDone}: Props) {
         <h2 className="text-base font-semibold text-strong">Thử thiết bị trước khi trả lời</h2>
         {camera && (
           <p className="mt-1">
-            Hệ thống ghi hình và ghi tiếng từng câu trả lời để chép lời, chấm nội dung và đánh giá độ tự tin.
-            Phần độ tự tin đang thử nghiệm, không tính vào điểm tuyển dụng. Nhà tuyển dụng xem được bản chép lời,
-            kết quả chấm, thời gian bạn im lặng trước khi nói và số lần bạn rời trang này lúc đang trả lời.
-            Video bị xóa khi chấm xong, hoặc sau 24 giờ nếu bạn bỏ dở.
+            Hệ thống ghi hình và thu âm từng câu trả lời để chép lời, chấm nội dung và đánh giá độ tự tin.
+            Đánh giá độ tự tin đang trong giai đoạn thử nghiệm và không ảnh hưởng đến điểm tuyển dụng.
           </p>
         )}
-        <p className="mt-1">Đoạn nói thử chỉ nằm trên máy bạn.</p>
+        {camera && (
+          <p className="mt-1">
+            Nhà tuyển dụng có thể xem bản chép lời, điểm số, thời gian trước khi bắt đầu nói và số lần rời cửa sổ phỏng vấn
+            khi nghe hoặc trả lời. Hệ thống xóa video sau khi chấm hoặc sau 24 giờ nếu phiên bị bỏ dở.
+          </p>
+        )}
+        <p className="mt-1">Bản ghi thử chỉ lưu tạm trên thiết bị.</p>
       </div>
 
       <video ref={preview} className={live && camera ? "max-h-48 w-full max-w-xs rounded-lg bg-black" : "hidden"} muted autoPlay playsInline />
@@ -179,8 +183,8 @@ export default function DeviceCheck({camera, required, onDone}: Props) {
           </div>
           <p>
             {phase === "listen"
-              ? `Đang nghe trong ${SECONDS} giây. Bạn đọc to câu này: "Hello, I am ready for the interview today."`
-              : "Bạn nói thử, thanh ở trên phải chạy theo giọng."}
+              ? `Đọc câu sau trong ${SECONDS} giây: "Hello, I am ready for the interview today."`
+              : "Nói thử để kiểm tra tín hiệu micro."}
           </p>
         </div>
       )}

@@ -42,7 +42,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <Page role={user.role}>
         <Sidebar />
         <main className="min-h-0 flex-1 overflow-y-auto w-full">
-          {denied ? <p className="p-8 text-sm text-slate-300">Chỉ Admin được dùng trang này.</p> : children}
+          {denied ? <p className="p-8 text-sm text-slate-300">Trang này chỉ dành cho quản trị viên.</p> : children}
         </main>
       </Page>
     </UserContext.Provider>

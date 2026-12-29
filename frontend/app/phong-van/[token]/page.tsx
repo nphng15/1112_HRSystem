@@ -41,7 +41,7 @@ export default function CandidateRoomPage() {
       <header className="border-b border-edge bg-panel"><div className="mx-auto max-w-3xl px-4 py-4 sm:px-6">
         <h1 className="text-xl font-semibold text-strong">Phỏng vấn: {room.job_title}</h1>
         <p className="text-sm text-slate-400 mt-1">
-          {room.full_name && `Chào ${room.full_name}. `}Bạn trả lời bằng tiếng Anh, mỗi câu tối đa 2 phút. Nếu mất mạng, mở lại link này để làm tiếp.
+          {room.full_name && `${room.full_name} · `}Tiếng Anh · 2 phút mỗi câu. Nếu mất kết nối, mở lại liên kết phỏng vấn để tiếp tục.
         </p>
       </div></header>
 
@@ -59,7 +59,7 @@ export default function CandidateRoomPage() {
       <div className="max-h-[65%] shrink-0 overflow-y-auto border-t border-edge bg-panel"><div className="mx-auto max-w-3xl p-4 sm:px-6">
         {done ? (
           <p className="p-2 text-sm text-teal-light">
-            Bạn đã trả lời xong, cảm ơn bạn. Câu trả lời đã được gửi cho nhà tuyển dụng, bạn có thể đóng trang này.
+            Phỏng vấn hoàn tất. Cảm ơn bạn đã tham gia.
           </p>
         ) : checking ? (
           <DeviceCheck camera required={!checked} onDone={() => { setChecked(true); setChecking(false); }} />

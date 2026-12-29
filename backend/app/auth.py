@@ -152,7 +152,7 @@ class AccessControl:
         if not user:
             return await JSONResponse({"detail": "Bạn cần đăng nhập."}, 401)(scope, receive, send)
         if user["role"] != "admin" and _admin_only(scope["method"], scope["path"]):
-            return await JSONResponse({"detail": "Chỉ Admin được dùng chức năng này."}, 403)(scope, receive, send)
+            return await JSONResponse({"detail": "Chức năng này chỉ dành cho quản trị viên."}, 403)(scope, receive, send)
         scope.setdefault("state", {})["user"] = user
         _actor.set(f"{user['role']}:{user['username']}")
         await self.app(scope, receive, send)
@@ -315,7 +315,7 @@ def demo_switch(body: DemoIn, request: Request, response: Response):
                 " WHERE s.status<>'completed' AND l.expires_at > datetime('now')"
                 " ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1").fetchone()
             if not row:
-                raise HTTPException(409, "Chưa có link phỏng vấn nào đang mở. Hãy tạo phiên bằng Admin hoặc HR trước.")
+                raise HTTPException(409, "Chưa có phiên phỏng vấn đang mở. Chọn vai trò quản trị viên hoặc HR để tạo phiên.")
         else:
             row = conn.execute("SELECT * FROM users WHERE role=? AND active=1 ORDER BY created_at, rowid LIMIT 1",
                                (body.role,)).fetchone()
@@ -351,9 +351,9 @@ def resolve_link(token: str) -> Dict[str, Any]:
             " JOIN candidates c ON c.candidate_id=s.candidate_id"
             " JOIN jobs j ON j.job_id=s.job_id WHERE l.token=?", (token,)).fetchone()
     if not row:
-        raise HTTPException(404, "Link phỏng vấn không đúng hoặc đã bị thu hồi.")
+        raise HTTPException(404, "Liên kết phỏng vấn không đúng hoặc đã bị thu hồi.")
     if row["status"] == "completed":
         raise HTTPException(410, "Bạn đã hoàn thành buổi phỏng vấn này. Cảm ơn bạn.")
     if row["expired"]:
-        raise HTTPException(410, "Link phỏng vấn đã hết hạn. Hãy liên hệ nhà tuyển dụng để nhận link mới.")
+        raise HTTPException(410, "Liên kết phỏng vấn đã hết hạn. Liên hệ nhà tuyển dụng để nhận liên kết mới.")
     return dict(row)

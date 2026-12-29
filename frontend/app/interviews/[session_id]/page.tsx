@@ -248,7 +248,7 @@ export default function InterviewRoomPage() {
         const mime = rec.mimeType || preferredMime || "audio/webm";
         const blob = new Blob(chunksRef.current, { type: mime });
         if (blob.size === 0) {
-          setErr("Bản ghi không có tiếng. Bạn kiểm tra micro rồi ghi lại.");
+          setErr("Bản ghi trống. Kiểm tra micro rồi ghi lại.");
           return;
         }
 
@@ -266,7 +266,7 @@ export default function InterviewRoomPage() {
           const r = await transcribeAudio(session_id, blob);
           const transcript = (r.text || "").trim();
           if (!transcript) {
-            setErr("Không nghe ra lời nói. Bạn bấm Nói lại.");
+            setErr("Không nhận diện được lời nói. Vui lòng ghi âm lại.");
           } else {
             setInput(transcript);
           }
@@ -344,13 +344,13 @@ export default function InterviewRoomPage() {
         <div className="mx-auto max-w-4xl space-y-3 p-4 sm:px-6">
           {err && <Notice error onClose={() => setErr("")}>{err}</Notice>}
           {fused?.fusion?.is_discrepancy_flag && (
-            <Notice error>Điểm CV và điểm phỏng vấn lệch {fused.fusion.delta_pct}%, vượt ngưỡng 35%. Hãy đọc lại các câu trả lời trong báo cáo.</Notice>
+            <Notice error>Điểm CV và điểm phỏng vấn lệch {fused.fusion.delta_pct}%. Ngưỡng cảnh báo: 35%.</Notice>
           )}
           {done ? (
             <p>Ứng viên đã trả lời xong và có điểm tổng.</p>
           ) : isVideoMode ? (
             <p>
-              Ứng viên trả lời phiên này qua link riêng. Lấy link ở{" "}
+              Liên kết dành cho ứng viên có trong{" "}
               <Link href="/interviews" className="link">danh sách phỏng vấn</Link>.
             </p>
           ) : isVoiceMode && checkingDevice ? (
@@ -362,9 +362,9 @@ export default function InterviewRoomPage() {
                   {transcribing ? (
                     <p role="status" className="flex items-center gap-2"><Spinner /> Đang chép lời…</p>
                   ) : <>
-                    <p className="whitespace-pre-wrap text-strong">{input || "Không nghe ra lời nói. Bạn bấm Nói lại."}</p>
+                    <p className="whitespace-pre-wrap text-strong">{input || "Không nhận diện được lời nói. Vui lòng ghi âm lại."}</p>
                     {pendingAudio && <audio controls src={pendingAudio.url} className="h-9 w-full max-w-sm" />}
-                    <p className="text-xs text-slate-400">Bạn không sửa được bản chép lời. Nếu sai, bấm Nói lại.</p>
+                    <p className="text-xs text-slate-400">Không thể sửa bản chép lời. Chọn Nói lại để ghi âm lại.</p>
                     <div className="flex gap-2">
                       <button type="button" onClick={sendText} disabled={sending || !pendingAudio || !input.trim()} className="btn-primary">
                         {sending ? "Đang gửi…" : "Gửi câu trả lời"}

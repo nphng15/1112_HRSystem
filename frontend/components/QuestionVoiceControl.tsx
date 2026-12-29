@@ -9,7 +9,7 @@ export default function QuestionVoiceControl({voice}: {voice: QuestionVoice}) {
   );
   return (
     <span className="flex items-center gap-2">
-      {voice.state === "failed" && <span role="status">Không phát được tiếng, bạn đọc câu hỏi trên màn hình nhé.</span>}
+      {voice.state === "failed" && <span role="status">Không thể phát âm thanh. Vui lòng đọc câu hỏi trên màn hình.</span>}
       <button type="button" className="link" onClick={voice.play}>Nghe lại câu hỏi</button>
     </span>
   );

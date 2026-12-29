@@ -45,7 +45,7 @@ export function StatusBadge({ session }: { session: Pick<InterviewSession, "stat
   const [style, label] = ({
     completed: ["bg-teal-muted text-teal-light", "Đã phỏng vấn"],
     active: ["bg-accent-muted text-accent-light", session.mode === "video" ? "Chờ ứng viên" : "Đang diễn ra"],
-    flagged: ["bg-danger-muted text-danger-light", "Có cờ gian lận"],
+    flagged: ["bg-danger-muted text-danger-light", "Cần xem xét"],
     aborted: ["bg-panelLight text-slate-400", "Đã hủy"],
     pending: ["bg-panelLight text-slate-400", "Chưa bắt đầu"],
   } as Record<string, [string, string]>)[session.status] || ["bg-panelLight text-slate-400", session.status];

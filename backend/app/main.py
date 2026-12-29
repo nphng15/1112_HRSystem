@@ -280,7 +280,7 @@ def set_ranker_config(body: RankerConfigIn):
     target = (body.ranker or "").strip().lower()
     if target not in _VALID_RANKERS:
         raise HTTPException(
-            400, f"Không có model xếp hạng {body.ranker!r} (chỉ có {', '.join(_VALID_RANKERS)})"
+            400, f"Không có mô hình xếp hạng {body.ranker!r} (chỉ có {', '.join(_VALID_RANKERS)})"
         )
     if body.neural_ce_path is not None:
         new_ce = body.neural_ce_path.strip() or _resolve_default_neural_path()
@@ -434,10 +434,10 @@ async def upload_resume(
     gắn vào job đó (else ở pool chung).
     """
     if not file.filename:
-        raise HTTPException(400, "File không có tên.")
+        raise HTTPException(400, "Tệp không có tên.")
     suffix = os.path.splitext(file.filename)[1].lower()
     if detect_format("x" + suffix) is None:
-        raise HTTPException(415, f"Không đọc được file {suffix or 'này'}. Hãy dùng PDF, DOCX hoặc TXT.")
+        raise HTTPException(415, f"Không đọc được tệp {suffix or 'này'}. Hãy dùng PDF, DOCX hoặc TXT.")
 
     tmp_path = None
     try:
@@ -448,7 +448,7 @@ async def upload_resume(
 
         raw = extract_text(tmp_path)
         if not raw.strip():
-            raise HTTPException(422, "Không đọc được chữ trong file. Có thể CV là ảnh chụp hoặc bản scan.")
+            raise HTTPException(422, "Không thể trích xuất văn bản. Kiểm tra xem CV có phải là ảnh hoặc bản quét không.")
 
         anonymized = _pii.remove_pii(raw)
         cleaned = _cleaner.clean_text(anonymized)
@@ -737,13 +737,13 @@ def start_interview(body: InterviewStartIn):
 
 @app.post("/api/v1/interview/{session_id}/link")
 def renew_link(session_id: str):
-    """Tạo link mới cho ứng viên; link cũ hết tác dụng ngay."""
+    """Tạo liên kết mới cho ứng viên; link cũ hết tác dụng ngay."""
     with dbx.get_conn() as conn:
         sess = dbx.get_session(conn, session_id)
         if not sess:
             raise HTTPException(404, "Không tìm thấy phiên phỏng vấn.")
         if sess["mode"] != "video" or sess["status"] == "completed":
-            raise HTTPException(409, "Chỉ tạo được link cho phiên video chưa hoàn tất.")
+            raise HTTPException(409, "Chỉ tạo được liên kết cho phiên video chưa hoàn tất.")
         link = auth.create_link(conn, session_id)
         dbx.insert_audit(conn, session_id=session_id, actor=auth.actor(), action="create_link")
     return link
@@ -859,7 +859,7 @@ async def transcribe_audio_only(
         raise HTTPException(501, "STT backend unavailable (faster-whisper/model missing)")
     audio = await file.read()
     if not audio:
-        raise HTTPException(400, "File ghi âm không có dữ liệu.")
+        raise HTTPException(400, "Tệp ghi âm không có dữ liệu.")
     text = await run_in_threadpool(_stt.transcribe, audio)
     return {"text": text}
 
@@ -881,7 +881,7 @@ async def submit_audio(
         raise HTTPException(400, "Phiên này chỉ nhận câu trả lời bằng video.")
     audio = await file.read()
     if not audio:
-        raise HTTPException(400, "File ghi âm không có dữ liệu.")
+        raise HTTPException(400, "Tệp ghi âm không có dữ liệu.")
     mime_type = (file.content_type or "audio/webm").split(";")[0].strip() or "audio/webm"
 
     final_text = (text or "").strip()
@@ -1351,7 +1351,7 @@ def export_evaluation(session_id: str, fmt: str = "json"):
                 lines.append(f"- {f.get('hr_overridden_by') or 'HR'} sửa thành {f['hr_override_score']}."
                              f" Lý do: {f.get('hr_override_reason') or 'không ghi'}")
             lines.append(f"- Điểm CV và phỏng vấn lệch {f['delta_pct']}%"
-                         + (", vượt ngưỡng 35%" if f["is_discrepancy_flag"] else ""))
+                         + (", ngưỡng cảnh báo: 35%" if f["is_discrepancy_flag"] else ""))
         else:
             lines.append("Chưa có điểm tổng.")
         lines += ["", "## Câu hỏi và trả lời"]

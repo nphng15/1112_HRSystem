@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { getDemo, switchDemoRole, type DemoRole } from "@/lib/api";
 
-const ROLES: Array<[DemoRole, string]> = [["admin", "Admin"], ["hr", "HR"], ["candidate", "Ứng viên"]];
+const ROLES: Array<[DemoRole, string]> = [["admin", "Quản trị viên"], ["hr", "HR"], ["candidate", "Ứng viên"]];
 
 /** Thanh đổi vai trò khi trình bày; chỉ hiện nếu backend chạy với HR_DEMO=1. */
 export default function DemoBar({ role }: { role?: "admin" | "hr" }) {
@@ -33,7 +33,7 @@ export default function DemoBar({ role }: { role?: "admin" | "hr" }) {
   return (
     <div role="group" aria-label="Chế độ demo"
       className="shrink-0 flex flex-wrap items-center justify-center gap-2 border-b border-edge bg-panel px-4 py-1.5 text-xs text-slate-300">
-      <span className="hidden sm:inline">Bản demo, xem với vai trò</span>
+      <span className="hidden sm:inline">Vai trò demo:</span>
       {ROLES.map(([id, label]) => (
         <button key={id} disabled={busy} aria-pressed={active === id} onClick={() => active !== id && choose(id)}
           className={`rounded px-3 py-1 font-medium ${active === id ? "bg-accent text-white" : "hover:bg-panelLight"}`}>
