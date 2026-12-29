@@ -44,7 +44,7 @@ Chênh lệch theo cặp; khoảng không chứa 0 là có khác biệt trên t�
 
 ## Hạn chế khi diễn giải
 
-1. **`confit-v2` có lợi thế về dữ liệu.** Nó được huấn luyện trên dữ liệu cùng nguồn với tập test (JD và cặp test không nằm trong tập train). `neural` được huấn luyện trên tập khác, `greedy` không huấn luyện. Kết quả cho biết bộ nào hợp với dữ liệu này, chưa chứng minh kiến trúc nào tốt hơn.
+1. **`confit-v2` có lợi thế về dữ liệu.** Nó được huấn luyện trên dữ liệu cùng nguồn với tập test (JD và cặp test không nằm trong tập train). `greedy` không huấn luyện. Dữ liệu huấn luyện của `neural` chưa được đối chiếu với tập test, nên chưa biết có JD nào trùng hay không. Kết quả cho biết bộ nào hợp với dữ liệu này, chưa chứng minh kiến trúc nào tốt hơn.
 2. **`confit-v2` được nhận nhiều thông tin hơn:** JD kèm CV giả định do GPT-6 Luna viết. Với LLM khác hoặc không có HyRE, kết quả chưa được đo.
 3. **CV chưa gán nhãn bị tính là sai.** Chúng chiếm phần lớn mỗi danh sách, nên số tuyệt đối có thể thấp hơn thực tế.
 4. **`neural` mất điểm từ bước lọc:** chỉ 60% CV đúng lọt vào Top 30 của MiniLM, phần còn lại không được Cross-Encoder chấm.
