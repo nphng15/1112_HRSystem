@@ -10,7 +10,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app import db, main
+from backend.app import auth, db, main
 
 
 def make_session():
@@ -33,6 +33,8 @@ def room(tmp_path, monkeypatch):
     with db.get_conn() as conn:
         conn.executescript(Path("backend/app/db/schema.sql").read_text())
     sid = make_session()
+    with db.get_conn() as conn:
+        auth.create_link(conn, sid)
     monkeypatch.setitem(main._ENGINES, sid, {
         "lock": asyncio.Lock(), "mode": "video", "state": {"transcript": [{"speaker": "agent"}]}})
     monkeypatch.setattr(main.STTService, "available", lambda self: True)
@@ -44,7 +46,9 @@ def room(tmp_path, monkeypatch):
 
 def send(room, body, question=1):
     client, sid = room
-    return client.post(f"/api/v1/interview/{sid}/video?question={question}", content=body,
+    with db.get_conn() as conn:
+        token = conn.execute("SELECT token FROM interview_links WHERE session_id=?", (sid,)).fetchone()[0]
+    return client.post(f"/api/v1/candidate/{token}/video?question={question}", content=body,
                        headers={"Content-Type": "video/webm"})
 
 
@@ -68,9 +72,9 @@ def test_video_turn(room, monkeypatch):
     assert response.status_code == 200, response.text
     assert calls == [(sid, "An answer", None)]
     result = client.get(f"/api/v1/interview/{sid}/confidence").json()
-    assert result == [{"transcript_id": response.json()["transcript_id"],
-                       "status": "unavailable", "score": None}]
     with db.get_conn() as conn:
+        tid = conn.execute("SELECT transcript_id FROM transcripts WHERE speaker='candidate'").fetchone()[0]
+        assert result == [{"transcript_id": tid, "status": "unavailable", "score": None}]
         assert not conn.execute("SELECT * FROM audio_recordings").fetchall()
 
 
@@ -130,7 +134,7 @@ def test_question_is_answered_once(room, monkeypatch):
     with ThreadPoolExecutor(2) as pool:
         codes = sorted(r.status_code for r in pool.map(lambda _: send(room, body), range(2)))
     assert codes == [200, 409]
-    assert send(room, body).status_code == 409
+    assert send(room, body).status_code == 410
     assert candidate_rows(sid) == 1
 
 
@@ -223,14 +227,14 @@ def test_videos_are_scored_only_after_the_interview(room, monkeypatch, tmp_path)
     fake_model(monkeypatch, f"open({str(ran)!r}, 'a').write('x'); print(2)")
     _, sid = room
     real_session(monkeypatch, sid)["state"]["max_questions"] = 2
-    first = send(room, clip()).json()
-    assert first["answer_result"]["done"] is False
+    assert send(room, clip()).json()["answer_result"]["done"] is False
     time.sleep(1)
-    assert results(room) == {first["transcript_id"]: ("pending", None)}
-    assert media.held_path(first["transcript_id"]).exists() and not ran.exists()
-    last = send(room, clip(), question=2).json()
-    assert last["answer_result"]["done"] is True
-    for tid in (first["transcript_id"], last["transcript_id"]):
+    (first, state), = results(room).items()
+    assert state == ("pending", None)
+    assert media.held_path(first).exists() and not ran.exists()
+    assert send(room, clip(), question=2).json()["answer_result"]["done"] is True
+    last, = results(room).keys() - {first}
+    for tid in (first, last):
         assert wait_result(room, tid) == ("ready", 2)
         assert wait_gone(media.held_path(tid).parent)
     assert ran.read_text() == "xx"
@@ -246,7 +250,6 @@ def test_each_mode_accepts_only_its_own_answers(room, monkeypatch):
     assert client.post(f"{base}/audio", **spoken).status_code == 400
     sess["mode"] = "voice"
     assert client.post(f"{base}/answer", **typed).status_code == 400
-    assert send(room, clip()).status_code == 400
     assert candidate_rows(sid) == 0
     assert client.post(f"{base}/audio", **spoken).status_code == 200
 

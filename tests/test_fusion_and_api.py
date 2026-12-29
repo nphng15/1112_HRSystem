@@ -258,3 +258,17 @@ def test_injection_is_flagged_scored_zero_and_explained(client):
         assert "2 câu trả lời được tính điểm" in text
         assert "1 câu prompt injection tính 0 điểm" in text
         assert "1 câu bị gắn cờ khác không tính điểm" in text
+
+
+def test_saved_report_keeps_the_matched_skills(client):
+    from backend.app import db as dbx
+    job = client.post("/api/v1/jobs", json={"title": "DE", "description": "d", "required_skills": "Spark"}).json()["job_id"]
+    made = client.post("/api/v1/resumes", files={"file": ("a.txt", b"Spark engineer")}, data={"job_id": job}).json()
+    with dbx.get_conn() as conn:
+        dbx.upsert_screening_result(conn, job, made["resume_id"], 0, 0, 0, 0, 0.8,
+                                    [{"jd_skill": "spark", "cv_skill": "spark", "similarity": 1.0}], 1)
+    sid = client.post("/api/v1/interview/start", json={"candidate_id": made["candidate_id"], "job_id": job}).json()["session_id"]
+    run = client.post(f"/api/v1/fusion/{sid}", json={}).json()["explain"]
+    saved = client.get(f"/api/v1/fusion/{sid}").json()["explain"]
+    assert "1 cặp kỹ năng khớp" in saved["rationale"]
+    assert saved["evidence"] == run["evidence"] and saved["screening_breakdown"] == run["screening_breakdown"]

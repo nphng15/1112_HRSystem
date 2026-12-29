@@ -43,6 +43,7 @@ async function room(dir, dbfs, run, { answered = false, mode = "voice" } = {}) {
     const transcript = [{ speaker: "agent", transcript_id: "q1", content: "First question?" }];
     if (answered) transcript.push({ speaker: "candidate", transcript_id: "a1", content: "An answer" });
     const sent = [];
+    await page.route("**/health", route => route.fulfill({ json: { ok: true } }));
     await page.route("**/api/v1/**", route => {
       if (route.request().method() !== "GET") sent.push(route.request().url());
       return route.fulfill({ json: { session: { mode, status: "active" }, transcript, evaluations: [], audit: [] } });
@@ -59,7 +60,7 @@ async function room(dir, dbfs, run, { answered = false, mode = "voice" } = {}) {
         return s;
       };
     });
-    await page.goto("http://127.0.0.1:3381/interviews/demo", { timeout: 60000 });
+    await page.goto(`http://127.0.0.1:3381/${mode === "video" ? "phong-van" : "interviews"}/demo`, { timeout: 60000 });
     const button = name => page.getByRole("button", { name, exact: true });
     const stopped = () => page.waitForFunction(() => window.tracks.length && window.tracks.every(t => t.readyState === "ended"));
     await run({ page, button, stopped });

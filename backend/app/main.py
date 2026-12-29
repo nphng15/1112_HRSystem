@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 import pandas as pd
 
+from backend.app import auth
 from backend.app import db as dbx
 from backend.app.parser.file_parser import extract_text, detect_format
 from backend.app.parser.pii_remover import PIIRemover
@@ -49,6 +50,7 @@ from backend.app.inference import interview_video
 
 @asynccontextmanager
 async def lifespan(app):
+    await run_in_threadpool(auth.startup)
     await run_in_threadpool(confidence_worker.start)
     yield
     await run_in_threadpool(confidence_worker.stop)
@@ -56,6 +58,8 @@ async def lifespan(app):
 
 app = FastAPI(title="HR System — Smart Recruitment API", version="0.4.0", lifespan=lifespan)
 
+app.include_router(auth.router)
+app.add_middleware(auth.AccessControl)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in os.environ.get(
@@ -163,8 +167,13 @@ class FuseIn(BaseModel):
 class OverrideIn(BaseModel):
     score: float = Field(ge=0.0, le=1.0)
     reason: str = ""
-    actor: str = "hr:anonymous"
 
+
+
+@app.get("/livez")
+def livez():
+    """Không cần đăng nhập; dùng cho healthcheck của Docker."""
+    return {"ok": True}
 
 
 @app.get("/health")
@@ -391,6 +400,7 @@ def clear_db():
     """Xóa sạch toàn bộ dữ liệu trong SQLite và cache RAM (_ENGINES, _SCREENING_JOBS)."""
     with dbx.get_conn() as conn:
         deleted = dbx.clear_database(conn)
+        dbx.insert_audit(conn, actor=auth.actor(), action="clear_database", payload=deleted)
     _ENGINES.clear()
     _SCREENING_JOBS.clear()
     return {"ok": True, "deleted": deleted}
@@ -453,7 +463,7 @@ async def upload_resume(
                 cleaned_text=cleaned, job_id=job_id,
             )
             resume = dbx.get_resume(conn, rid)
-            dbx.insert_audit(conn, actor="api", action="upload_resume",
+            dbx.insert_audit(conn, actor=auth.actor(), action="upload_resume",
                              payload={"resume_id": rid, "filename": file.filename})
         return {
             "candidate_id": cid, "resume_id": rid,
@@ -597,7 +607,7 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
                     model_version=res.get("model_version") or (
                         "neural-minilm-ce-seed13" if ranker == "neural" else "greedy-v1"),
                 )
-            dbx.insert_audit(conn, actor="api", action="run_screening",
+            dbx.insert_audit(conn, actor=auth.actor(), action="run_screening",
                              payload={"job_id": job_id, "top_k": body.top_k,
                                       "n_resumes": len(df), "async": True})
         _SCREENING_JOBS[run_id].update(status="done", count=len(top),
@@ -688,24 +698,27 @@ def start_interview(body: InterviewStartIn):
         jd_skills = [s.strip() for s in (job["required_skills"] or "").split(",")
                      if s.strip()]
 
-        session_id = dbx.create_session(conn, body.candidate_id, body.job_id,
-                                        mode=body.mode)
-        dbx.update_session_status(conn, session_id, "active", set_started=True)
+    # LLM soạn câu hỏi ngoài giao dịch, để không khóa DB khi ứng viên khác đang trả lời.
+    engine = InterviewEngine(llm=_llm)
+    # B — must_have/nice_to_have tách từ job fields
+    must = [s.strip() for s in (job.get("must_have_skills") or "").split(",")
+            if s.strip()]
+    nice = [s.strip() for s in (job.get("nice_to_have") or "").split(",")
+            if s.strip()]
+    st = new_state("",
+                   jd_text=f"{job['title']}\n{job['description']}",
+                   cv_text=cv_text, jd_skills=jd_skills,
+                   max_questions=body.max_questions,
+                   seniority=body.seniority,   # C2
+                   company_context=job.get("company_context") or "",
+                   must_have=must, nice_to_have=nice)
+    q1 = engine.start(st)
 
-        engine = InterviewEngine(llm=_llm)
-        # B — must_have/nice_to_have tách từ job fields
-        must = [s.strip() for s in (job.get("must_have_skills") or "").split(",")
-                if s.strip()]
-        nice = [s.strip() for s in (job.get("nice_to_have") or "").split(",")
-                if s.strip()]
-        st = new_state(session_id,
-                       jd_text=f"{job['title']}\n{job['description']}",
-                       cv_text=cv_text, jd_skills=jd_skills,
-                       max_questions=body.max_questions,
-                       seniority=body.seniority,   # C2
-                       company_context=job.get("company_context") or "",
-                       must_have=must, nice_to_have=nice)
-        q1 = engine.start(st)
+    with dbx.get_conn() as conn:
+        session_id = st["session_id"] = dbx.create_session(conn, body.candidate_id, body.job_id,
+                                                           mode=body.mode)
+        dbx.update_session_status(conn, session_id, "active", set_started=True)
+        link = auth.create_link(conn, session_id) if body.mode == "video" else None
         _ENGINES[session_id] = {
             "engine": engine, "state": st, "candidate_id": body.candidate_id,
             "job_id": body.job_id, "mode": body.mode,
@@ -714,12 +727,34 @@ def start_interview(body: InterviewStartIn):
         }
         dbx.save_session_state(conn, session_id, st) 
         dbx.insert_transcript(conn, session_id, 0, "agent", q1)
-        dbx.insert_audit(conn, session_id=session_id, actor="api",
+        dbx.insert_audit(conn, session_id=session_id, actor=auth.actor(),
                          action="start_interview",
                          payload={"mode": body.mode,
                                   "max_questions": body.max_questions})
         return {"session_id": session_id, "first_question": q1,
-                "max_questions": body.max_questions, "mode": body.mode}
+                "max_questions": body.max_questions, "mode": body.mode, "link": link}
+
+
+@app.post("/api/v1/interview/{session_id}/link")
+def renew_link(session_id: str):
+    """Tạo link mới cho ứng viên; link cũ hết tác dụng ngay."""
+    with dbx.get_conn() as conn:
+        sess = dbx.get_session(conn, session_id)
+        if not sess:
+            raise HTTPException(404, "session not found")
+        if sess["mode"] != "video" or sess["status"] == "completed":
+            raise HTTPException(409, "Chỉ tạo được link cho phiên video chưa hoàn tất.")
+        link = auth.create_link(conn, session_id)
+        dbx.insert_audit(conn, session_id=session_id, actor=auth.actor(), action="create_link")
+    return link
+
+
+@app.delete("/api/v1/interview/{session_id}/link")
+def revoke_link(session_id: str):
+    with dbx.get_conn() as conn:
+        conn.execute("DELETE FROM interview_links WHERE session_id=?", (session_id,))
+        dbx.insert_audit(conn, session_id=session_id, actor=auth.actor(), action="revoke_link")
+    return {"ok": True}
 
 
 def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
@@ -870,12 +905,26 @@ async def submit_audio(
     }
 
 
-@app.post("/api/v1/interview/{session_id}/video")
-async def submit_video(session_id: str, request: Request, question: int):
+@app.get("/api/v1/candidate/{token}")
+def candidate_room(token: str):
+    """Phòng phỏng vấn của ứng viên. Không trả điểm, cờ hay mã phiên."""
+    link = auth.resolve_link(token)
+    with dbx.get_conn() as conn:
+        turns = dbx.list_transcripts(conn, link["session_id"])
+    return {"full_name": link["full_name"], "job_title": link["job_title"],
+            "transcript": [{"speaker": t["speaker"], "content": t["content"]} for t in turns]}
+
+
+@app.get("/api/v1/candidate/{token}/question/{number}/speech")
+def candidate_question(token: str, number: int = PathParam(ge=1)):
+    return read_question(auth.resolve_link(token)["session_id"], number)
+
+
+@app.post("/api/v1/candidate/{token}/video")
+async def submit_video(token: str, request: Request, question: int):
     """`question`: số câu hỏi ứng viên đang thấy. Lệch với phiên -> 409, không chấm lại."""
+    session_id = (await run_in_threadpool(auth.resolve_link, token))["session_id"]
     sess = _session_or_404(session_id)
-    if sess.get("mode") != "video":
-        raise HTTPException(400, "Phiên này không dùng chế độ Video.")
 
     def require_current():
         state = sess["state"]
@@ -893,7 +942,7 @@ async def submit_video(session_id: str, request: Request, question: int):
             raise HTTPException(503, "Chưa bật nhận diện giọng nói.")
         text = await run_in_threadpool(_stt.transcribe, signal)
         if not text.strip():
-            return {"text": "", "transcript_id": None, "answer_result": None}
+            return {"text": "", "answer_result": None}
         async with sess["lock"]:
             require_current()
             before = copy.deepcopy(sess["state"])
@@ -909,7 +958,13 @@ async def submit_video(session_id: str, request: Request, question: int):
             await run_in_threadpool(confidence_worker.hold, session_id, tid, path)
             if result.get("done"):
                 confidence_worker.wake()
-        return {"text": text, "transcript_id": tid, "answer_result": result}
+                try:
+                    await run_in_threadpool(run_fusion, session_id, FuseIn())
+                except Exception:  # câu trả lời đã lưu; HR vẫn tính lại được
+                    logging.getLogger(__name__).exception("Fusion failed for %s", session_id)
+        # Ứng viên chỉ nhận câu hỏi tiếp theo; điểm và cờ chỉ HR xem được.
+        return {"text": text, "answer_result": {"done": bool(result.get("done")),
+                                                "next_question": result.get("next_question")}}
     except asyncio.TimeoutError:
         raise HTTPException(408, "Tải video quá thời gian.")
     finally:
@@ -987,6 +1042,20 @@ def _scored_transcript(conn, session_id: str) -> List[Dict[str, Any]]:
     return turns
 
 
+def _latest_screening(conn, sess: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    row = conn.execute(
+        "SELECT sr.* FROM screening_results sr JOIN resumes r ON r.resume_id=sr.resume_id"
+        " WHERE sr.job_id=? AND r.candidate_id=? ORDER BY sr.created_at DESC LIMIT 1",
+        (sess["job_id"], sess["candidate_id"])).fetchone()
+    return dict(row) if row else None
+
+
+def _explain(conn, session_id: str, fusion: Dict[str, Any], scr: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    return build_explainability(
+        fusion, matched_skills=(dbx._json_loads(scr["matched_skills"]) or []) if scr else [],
+        transcript_turns=_scored_transcript(conn, session_id), screening_row=scr)
+
+
 @app.post("/api/v1/fusion/{session_id}")
 def run_fusion(session_id: str, body: FuseIn):
     """Tính S_Final = α·S_CV + β·S_Interview; ghi fusion_results + trả explain JSON."""
@@ -1001,10 +1070,7 @@ def run_fusion(session_id: str, body: FuseIn):
         alpha = body.alpha if body.alpha is not None else job["alpha_weight"]
         beta = body.beta if body.beta is not None else job["beta_weight"]
 
-        scr = conn.execute(
-            "SELECT sr.* FROM screening_results sr JOIN resumes r ON r.resume_id=sr.resume_id"
-            " WHERE sr.job_id=? AND r.candidate_id=? ORDER BY sr.created_at DESC LIMIT 1",
-            (sess["job_id"], sess["candidate_id"])).fetchone()
+        scr = _latest_screening(conn, sess)
         s_cv = float(scr["s_cv_final"]) if scr else 0.0
         s_interview = 0.0
         if session_id in _ENGINES:
@@ -1027,16 +1093,10 @@ def run_fusion(session_id: str, body: FuseIn):
             conn, session_id, fusion["s_cv"], fusion["s_interview"],
             fusion["alpha"], fusion["beta"], fusion["s_final"],
             fusion["delta_pct"], fusion["is_discrepancy_flag"])
-        dbx.insert_audit(conn, session_id=session_id, actor="api",
+        dbx.insert_audit(conn, session_id=session_id, actor=auth.actor(),
                          action="run_fusion", payload=fusion)
-        matched = []
-        if scr:
-            matched = dbx._json_loads(scr["matched_skills"]) or []
-        turns = _scored_transcript(conn, session_id)
-        explain = build_explainability(fusion, matched_skills=matched,
-                                       transcript_turns=turns,
-                                       screening_row=dict(scr) if scr else None)
-        return {"session_id": session_id, "fusion": fusion, "explain": explain}
+        return {"session_id": session_id, "fusion": fusion,
+                "explain": _explain(conn, session_id, fusion, scr)}
 
 
 @app.get("/api/v1/fusion/{session_id}")
@@ -1048,9 +1108,8 @@ def get_fusion(session_id: str):
         fusion = dbx.get_fusion_for_session(conn, session_id)
         if not fusion:
             raise HTTPException(404, "fusion not computed — POST /fusion/{id} first")
-        turns = _scored_transcript(conn, session_id)
-        explain = build_explainability(fusion, transcript_turns=turns)
-        return {"session_id": session_id, "fusion": fusion, "explain": explain}
+        return {"session_id": session_id, "fusion": fusion,
+                "explain": _explain(conn, session_id, fusion, _latest_screening(conn, sess))}
 
 
 @app.post("/api/v1/fusion/{session_id}/override")
@@ -1060,10 +1119,10 @@ def hr_override(session_id: str, body: OverrideIn):
         if not dbx.get_session(conn, session_id):
             raise HTTPException(404, "session not found")
         ok = dbx.apply_hr_override(conn, session_id, body.score, body.reason,
-                                   body.actor)
+                                   auth.actor())
         if not ok:
             raise HTTPException(400, "no fusion row to override — run fusion first")
-        dbx.insert_audit(conn, session_id=session_id, actor=body.actor,
+        dbx.insert_audit(conn, session_id=session_id, actor=auth.actor(),
                          action="override_score",
                          payload={"score": body.score, "reason": body.reason})
         return dbx.get_fusion_for_session(conn, session_id)
@@ -1185,7 +1244,7 @@ async def bulk_upload_resumes(
             except Exception as e:
                 results.append({"file": f.filename, "ok": False,
                                 "reason": f"{type(e).__name__}: {e}"})
-        dbx.insert_audit(conn, actor="api", action="bulk_upload",
+        dbx.insert_audit(conn, actor=auth.actor(), action="bulk_upload",
                          payload={"n_files": len(files),
                                   "n_ok": sum(r["ok"] for r in results)})
     ok = sum(r["ok"] for r in results)

@@ -3,27 +3,52 @@
 import type {
   Job, Candidate, ResumeListItem, ScreeningResult, Transcript,
   Evaluation, FusionResult, InterviewSession, Explainability,
-  Health, AnswerResult, RankerConfig,
+  Health, AnswerResult, CandidateAnswer, CandidateRoom, InterviewLink, RankerConfig, User,
 } from "./types";
 
 const BASE = "/api/v1";
 
+/** fetch, nhưng hết phiên đăng nhập thì về trang đăng nhập rồi quay lại đúng chỗ. */
+async function call(url: string, init?: RequestInit): Promise<Response> {
+  const res = await fetch(url, init);
+  if (res.status === 401 && window.location.pathname !== "/login") {
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+  }
+  return res;
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await call(`${BASE}${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
     cache: "no-store",
   });
   if (!res.ok) {
     let msg = `${res.status}`;
-    try { msg = (await res.json()).detail || msg; } catch { /* ignore */ }
+    try {
+      const { detail } = await res.json();
+      if (typeof detail === "string") msg = detail;
+    } catch { /* ignore */ }
     throw Object.assign(new Error(msg), { status: res.status });
   }
   return res.json();
 }
 
+// ---- Tài khoản ----
+export const login = (username: string, password: string) =>
+  req<User>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) });
+export const logout = () => req("/auth/logout", { method: "POST" });
+export const getMe = () => req<User>("/auth/me");
+export const changePassword = (current: string, next: string) =>
+  req("/auth/password", { method: "POST", body: JSON.stringify({ current, new: next }) });
+export const listUsers = () => req<User[]>("/users");
+export const createUser = (body: { username: string; password: string; role: User["role"] }) =>
+  req<User>("/users", { method: "POST", body: JSON.stringify(body) });
+export const updateUser = (id: string, body: { role?: User["role"]; active?: boolean; password?: string }) =>
+  req(`/users/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+
 // ---- Health ----
-export const getHealth = () => fetch("/health", { cache: "no-store" })
+export const getHealth = () => call("/health", { cache: "no-store" })
   .then((r) => r.json() as Promise<Health>);
 
 // ---- Jobs ----
@@ -53,7 +78,7 @@ export async function uploadResume(
   if (meta.full_name) fd.append("full_name", meta.full_name);
   if (meta.email) fd.append("email", meta.email);
   if (meta.job_id) fd.append("job_id", meta.job_id);
-  const res = await fetch(`${BASE}/resumes`, { method: "POST", body: fd });
+  const res = await call(`${BASE}/resumes`, { method: "POST", body: fd });
   if (!res.ok) throw new Error((await res.json()).detail || `upload ${res.status}`);
   return res.json();
 }
@@ -133,7 +158,7 @@ export const listInterviews = (jobId?: string) =>
 export const startInterview = (body: {
   candidate_id: string; job_id: string; mode?: string;
   max_questions?: number; seniority?: string;      // C2
-}) => req<{ session_id: string; first_question: string }>(
+}) => req<{ session_id: string; first_question: string; link: InterviewLink | null }>(
   `/interview/start`, { method: "POST", body: JSON.stringify(body) });
 
 export const submitAnswer = (sessionId: string, text: string,
@@ -141,8 +166,16 @@ export const submitAnswer = (sessionId: string, text: string,
   req<AnswerResult>(`/interview/${sessionId}/answer`,
     { method: "POST", body: JSON.stringify({ text, ...(meta || {}) }) });
 
-export const getQuestionSpeechUrl = (sessionId: string, question: number) =>
-  `${BASE}/interview/${encodeURIComponent(sessionId)}/question/${question}/speech`;
+export const renewLink = (sessionId: string) =>
+  req<InterviewLink>(`/interview/${sessionId}/link`, { method: "POST" });
+export const revokeLink = (sessionId: string) =>
+  req(`/interview/${sessionId}/link`, { method: "DELETE" });
+
+// Câu hỏi được đọc từ phiên của HR hoặc từ phòng của ứng viên, tùy `room`.
+export const staffPath = (sessionId: string) => `/interview/${encodeURIComponent(sessionId)}`;
+export const candidatePath = (token: string) => `/candidate/${encodeURIComponent(token)}`;
+export const getQuestionSpeechUrl = (room: string, question: number) =>
+  `${BASE}${room}/question/${question}/speech`;
 
 export const getAudioUrl = (audioId: string) =>
   `${BASE}/interview/audio/${encodeURIComponent(audioId)}`;
@@ -163,7 +196,7 @@ export async function transcribeAudio(
 ): Promise<{ text: string }> {
   const fd = new FormData();
   fd.append("file", blob, `voice.${_audioExt(blob)}`);
-  const res = await fetch(`${BASE}/interview/${sessionId}/transcribe`, {
+  const res = await call(`${BASE}/interview/${sessionId}/transcribe`, {
     method: "POST",
     body: fd,
   });
@@ -188,7 +221,7 @@ export async function submitAudio(
   fd.append("file", blob, `answer.${_audioExt(blob)}`);
   if (text && text.trim()) fd.append("text", text.trim());
   if (durationMs != null) fd.append("duration_ms", String(Math.round(durationMs)));
-  const res = await fetch(`${BASE}/interview/${sessionId}/audio`,
+  const res = await call(`${BASE}/interview/${sessionId}/audio`,
     { method: "POST", body: fd });
   if (res.status === 501) throw new Error("STT offline");
   if (!res.ok) throw new Error((await res.json()).detail || `audio ${res.status}`);
@@ -208,9 +241,9 @@ export const runFusion = (sessionId: string, alpha?: number, beta?: number) =>
 export const getFusion = (sessionId: string) =>
   req<{ fusion: FusionResult; explain: Explainability }>(`/fusion/${sessionId}`);
 
-export const overrideScore = (sessionId: string, score: number, reason: string, actor: string) =>
+export const overrideScore = (sessionId: string, score: number, reason: string) =>
   req<FusionResult>(`/fusion/${sessionId}/override`,
-    { method: "POST", body: JSON.stringify({ score, reason, actor }) });
+    { method: "POST", body: JSON.stringify({ score, reason }) });
 
 // ---- Evaluations (dashboard aggregate) ----
 export const getEvaluation = (sessionId: string) =>
@@ -269,7 +302,7 @@ export async function bulkUploadResumes(
     chunk.forEach((f) => fd.append("files", f));
     if (jobId) fd.append("job_id", jobId);
 
-    const res = await fetch(`${BASE}/resumes/bulk`, { method: "POST", body: fd });
+    const res = await call(`${BASE}/resumes/bulk`, { method: "POST", body: fd });
     if (!res.ok) {
       let detail = `bulk ${res.status}`;
       try {
@@ -300,7 +333,7 @@ export const getExportJson = (sessionId: string) =>
   req<any>(`/evaluations/${sessionId}/export?fmt=json`);
 
 export const getExportMd = (sessionId: string) =>
-  fetch(`${BASE}/evaluations/${sessionId}/export?fmt=md`).then((r) => r.text());
+  call(`${BASE}/evaluations/${sessionId}/export?fmt=md`).then((r) => r.text());
 
 export interface VideoScore {
   transcript_id: string;
@@ -311,8 +344,11 @@ export interface VideoScore {
 export const getConfidence = (session: string) =>
   req<VideoScore[]>(`/interview/${session}/confidence`);
 
-export const submitVideo = (session: string, clip: Blob, question: number) =>
-  req<{text: string; answer_result: AnswerResult | null}>(
-    `/interview/${session}/video?question=${question}`,
+// ---- Phòng của ứng viên ----
+export const getCandidateRoom = (token: string) => req<CandidateRoom>(candidatePath(token));
+
+export const submitVideo = (token: string, clip: Blob, question: number) =>
+  req<{text: string; answer_result: CandidateAnswer | null}>(
+    `${candidatePath(token)}/video?question=${question}`,
     {method: "POST", headers: {"Content-Type": "video/webm"}, body: clip}
   );

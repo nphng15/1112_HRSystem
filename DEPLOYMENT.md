@@ -76,7 +76,7 @@ docker compose cp gateway:/data/caddy/pki/authorities/local/root.crt .
 
 Cấu hình như trên, đặt `SITE_ADDRESS=hr.example.com`. Tên miền phải trỏ về máy chủ, cổng 80 và 443 phải mở. Caddy tự xin và gia hạn chứng chỉ.
 
-> API chưa có đăng nhập. Ai vào được trang đều xem được CV và gọi được `POST /api/v1/db/clear` để xóa toàn bộ dữ liệu. Chỉ đưa ra Internet khi đã đặt sau VPN hoặc lớp xác thực.
+> Đặt `HR_ADMIN_PASSWORD` trước lần chạy đầu. Nếu để trống, lấy mật khẩu admin sinh sẵn bằng `docker compose logs backend | grep "tài khoản admin"`. Khi đưa ra Internet phải dùng HTTPS để cookie và link phỏng vấn không bị đọc trộm. Xem [phân quyền](docs/access-control.md).
 
 ### Máy chủ có GPU NVIDIA
 
@@ -137,7 +137,7 @@ docker compose exec backend python -c "import sqlite3; s=sqlite3.connect('/app/d
 docker compose cp backend:/tmp/backup.db ./hr_backup.db
 ```
 
-`curl http://localhost:3000/health` cho biết backend đang dùng thành phần nào:
+Đăng nhập rồi mở `http://localhost:3000/health` để biết backend đang dùng thành phần nào:
 
 | Kết quả | Ý nghĩa |
 |---|---|

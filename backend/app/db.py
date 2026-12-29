@@ -352,11 +352,14 @@ def list_sessions(conn: sqlite3.Connection,
     sql = (
         "SELECT s.session_id, s.status, s.mode, s.started_at, s.ended_at, s.created_at,"
         " c.candidate_id, c.full_name, c.email, j.job_id, j.title AS job_title,"
-        " f.s_final, f.is_discrepancy_flag"
+        " f.s_final, f.is_discrepancy_flag,"
+        " l.token AS link_token, l.expires_at AS link_expires_at"
         " FROM interview_sessions s"
         " JOIN candidates c ON c.candidate_id = s.candidate_id"
         " JOIN jobs j ON j.job_id = s.job_id"
         " LEFT JOIN fusion_results f ON f.session_id = s.session_id"
+        " LEFT JOIN interview_links l ON l.session_id = s.session_id AND s.status<>'completed'"
+        " AND l.expires_at > datetime('now')"
     )
     params: tuple = ()
     if job_id:

@@ -47,9 +47,9 @@ RUN mkdir -p /app/data && chown app:app /app/data
 USER app
 EXPOSE 8000
 
-# Không dùng /health: endpoint đó nạp SBERT và Whisper nên lần đầu có thể quá thời gian chờ.
+# Không dùng /health: endpoint đó cần đăng nhập và nạp SBERT, Whisper.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
-  CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/ranker/config', timeout=4)"]
+  CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/livez', timeout=4)"]
 
 # init_db chỉ tạo bảng còn thiếu. Giữ đúng 1 worker vì phiên phỏng vấn nằm trong RAM.
 CMD ["sh", "-c", "python scripts/init_db.py && exec uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --workers 1"]

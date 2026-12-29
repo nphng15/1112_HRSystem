@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(15000);
+    await page.route("**/health", route => route.fulfill({ json: { ok: true } }));
     await page.route("**/api/v1/**", route => {
       const url = route.request().url();
       if (url.endsWith("/jobs")) return route.fulfill({ json: [{ job_id: "j1", title: "Data Engineer", alpha_weight: 0.6, beta_weight: 0.4 }] });

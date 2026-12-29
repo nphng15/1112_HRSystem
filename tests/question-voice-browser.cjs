@@ -22,6 +22,7 @@ function tone() {
     const page = await browser.newPage();
     page.setDefaultTimeout(15000);
     const state = { read: [], fail: false };
+    await page.route("**/health", route => route.fulfill({ json: { ok: true } }));
     await page.route("**/api/v1/**", route => {
       const url = route.request().url();
       const asked = url.match(/\/question\/(\d+)\/speech$/);
@@ -37,7 +38,7 @@ function tone() {
         transcript: [{ speaker: "agent", transcript_id: "q1", content: "First question?" }] } });
     });
     const button = name => page.getByRole("button", { name, exact: true });
-    await page.goto("http://127.0.0.1:3381/interviews/demo", { timeout: 60000 });
+    await page.goto(`http://127.0.0.1:3381/${mode === "video" ? "phong-van" : "interviews"}/demo`, { timeout: 60000 });
     await run({ page, button, state });
     await page.close();
   }

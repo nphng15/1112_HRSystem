@@ -25,7 +25,7 @@ E2 cần môi trường Python riêng: nó dùng transformers 5.20.2, còn ranke
 
 Cần FFmpeg và ffprobe trên PATH, DB đã khởi tạo và faster-whisper hoạt động. Nếu bỏ CONFIDENCE_BASE, Qwen/Qwen3-VL-2B-Instruct cần có trong cache Hugging Face. Thiếu CONFIDENCE_DIR sẽ tắt chấm điểm. Khởi chạy frontend như README, dùng Chrome trên localhost hoặc HTTPS.
 
-Phiên tạo từ giao diện luôn dùng camera và micro. Mọi câu phải trả lời bằng camera và micro: camera tự mở ở mỗi câu, ứng viên ghi, xem lại, quay lại nếu muốn rồi gửi. Mỗi câu tối đa 180 giây, 50 MiB, WebM. Màn hình phỏng vấn không hiện điểm hay cảnh báo của Inspector; HR xem trong báo cáo. Đây chỉ là ẩn trên giao diện: hệ thống chưa có đăng nhập nên người biết đường dẫn báo cáo hoặc API vẫn xem được.
+Phiên tạo từ giao diện luôn dùng camera và micro, ứng viên vào bằng link riêng. Mọi câu phải trả lời bằng camera và micro: camera tự mở ở mỗi câu, ứng viên ghi, xem lại, quay lại nếu muốn rồi gửi. Mỗi câu tối đa 180 giây, 50 MiB, WebM. Màn hình phỏng vấn không hiện điểm hay cảnh báo của Inspector; HR xem trong báo cáo. API của ứng viên không trả những dữ liệu này, xem [phân quyền](access-control.md).
 
 Phiên Voice và Text cũ vẫn mở được nhưng không có trên màn hình tạo phiên và không chấm độ tự tin. DB tạo trước khi có chế độ Video được nâng cấp tự động khi mở phiên Video đầu tiên; nên sao lưu DB trước. Transcript và kết quả tồn tại trong DB.
 

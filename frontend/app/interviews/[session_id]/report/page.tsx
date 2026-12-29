@@ -79,8 +79,7 @@ export default function ReportPage() {
       const f = await overrideScore(
         session_id,
         s,
-        oReason || "HR can thiệp đánh giá trực tiếp",
-        "hr:evaluator"
+        oReason || "HR can thiệp đánh giá trực tiếp"
       );
       setData((d) => (d ? { ...d, fusion: f } : d));
       setOScore("");

@@ -9,7 +9,7 @@ export type QuestionVoice = {
 };
 
 /** Đọc mỗi câu hỏi mới một lần. Lỗi giọng đọc không chặn ứng viên trả lời. */
-export function useQuestionVoice(sessionId: string, question: number, enabled: boolean): QuestionVoice {
+export function useQuestionVoice(room: string, question: number, enabled: boolean): QuestionVoice {
   const [state, setState] = useState<QuestionVoice["state"]>("ready");
   const audio = useRef<HTMLAudioElement>();
   const timer = useRef<number>();
@@ -29,7 +29,7 @@ export function useQuestionVoice(sessionId: string, question: number, enabled: b
     finish("ready");
     const id = run.current;
     const end = (next: "ready" | "failed") => { if (id === run.current) finish(next); };
-    const sound = audio.current = new Audio(getQuestionSpeechUrl(sessionId, question));
+    const sound = audio.current = new Audio(getQuestionSpeechUrl(room, question));
     sound.onplaying = () => {
       if (id !== run.current) return;
       window.clearTimeout(timer.current);
@@ -41,7 +41,7 @@ export function useQuestionVoice(sessionId: string, question: number, enabled: b
     setState("loading");
     // Trình duyệt chặn tự phát tiếng khi chưa có thao tác nào: để ứng viên tự bấm nghe.
     sound.play().catch(e => end(e.name === "NotAllowedError" ? "ready" : "failed"));
-  }, [sessionId, question, finish]);
+  }, [room, question, finish]);
 
   useEffect(() => {
     if (!enabled || !question) return;

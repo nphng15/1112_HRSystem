@@ -11,9 +11,11 @@ import {
   getRankerConfig,
   setRankerConfig,
 } from "@/lib/api";
+import { useUser } from "@/components/AppShell";
 import type { Job, ScreeningResult, RankerConfig } from "@/lib/types";
 
 export default function JobsPage() {
+  const isAdmin = useUser()?.role === "admin";
   const [jobs, setJobs] = useState<Job[]>([]);
   const [sel, setSel] = useState<Job | null>(null);
   const [results, setResults] = useState<ScreeningResult[]>([]);
@@ -58,6 +60,11 @@ export default function JobsPage() {
   }
 
   async function handleSwapRanker(nextRanker: string) {
+    if (!isAdmin) {
+      // Model mặc định của hệ thống do Admin đặt; HR chỉ chọn cho lần xếp hạng của mình.
+      setActiveRanker(nextRanker);
+      return;
+    }
     setSwapping(true);
     setMsg("");
     try {

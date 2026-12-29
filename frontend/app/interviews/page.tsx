@@ -1,11 +1,13 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   listInterviews,
   listJobs,
   listCandidates,
   startInterview,
+  renewLink,
+  revokeLink,
 } from "@/lib/api";
 import type { InterviewSession, Job, Candidate } from "@/lib/types";
 
@@ -17,7 +19,7 @@ export default function InterviewsPage() {
   const [msg, setMsg] = useState("");
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const load = useCallback(() =>
     Promise.all([listInterviews(), listJobs(), listCandidates()])
       .then(([s, j, c]) => {
         setSessions(s);
@@ -25,8 +27,8 @@ export default function InterviewsPage() {
         setCands(c);
       })
       .catch((e) => setMsg(e.message))
-      .finally(() => setLoading(false));
-  }, []);
+      .finally(() => setLoading(false)), []);
+  useEffect(() => { load(); }, [load]);
 
   return (
     <div className="p-8 w-full space-y-7">
@@ -118,12 +120,16 @@ export default function InterviewsPage() {
                 )}
               </div>
 
+              {s.mode === "video" && s.status !== "completed" && (
+                <CandidateLink session={s} onChange={load} onError={setMsg} />
+              )}
+
               <div className="flex items-center gap-2 pt-2 border-t border-edge/60">
                 <Link
                   href={`/interviews/${s.session_id}`}
                   className="btn-ghost flex-1 text-center text-xs py-1.5"
                 >
-                  Vào phòng vấn đáp
+                  {s.mode === "video" ? "Xem diễn biến" : "Vào phòng vấn đáp"}
                 </Link>
                 {s.status === "completed" && (
                   <Link
@@ -146,12 +152,69 @@ export default function InterviewsPage() {
           jobs={jobs}
           cands={cands}
           onClose={() => setOpen(false)}
-          onStarted={(id) => {
+          onStarted={() => {
             setOpen(false);
-            window.location.href = `/interviews/${id}`;
+            load();
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** Link riêng của ứng viên. HR sao chép rồi tự gửi; tạo link mới thì link cũ hết tác dụng. */
+function CandidateLink({ session, onChange, onError }: {
+  session: InterviewSession;
+  onChange: () => Promise<void>;
+  onError: (message: string) => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const url = session.link_token ? `${window.location.origin}/phong-van/${session.link_token}` : "";
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    try {
+      await action();
+      await onChange();
+      setCopied(false);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Không cập nhật được link.");
+    }
+    setBusy(false);
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      onError("Trình duyệt chặn sao chép. Hãy bấm vào ô link rồi sao chép bằng tay.");
+    }
+  }
+
+  if (!url) {
+    return (
+      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+        <span>Chưa có link dùng được</span>
+        <button className="btn-ghost text-xs py-1" disabled={busy} onClick={() => run(() => renewLink(session.session_id))}>Tạo link</button>
+      </div>
+    );
+  }
+  const expires = new Date(session.link_expires_at!.replace(" ", "T") + "Z").toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
+  return (
+    <div className="space-y-2 text-[11px] text-slate-400">
+      <input className="inp text-[11px] font-mono" readOnly aria-label="Link phỏng vấn" value={url} onFocus={(e) => e.target.select()} />
+      <div>Link của ứng viên · hết hạn {expires}</div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <button className="btn-primary text-xs py-1" onClick={copy}>{copied ? "Đã sao chép" : "Sao chép link"}</button>
+        <button className="underline" disabled={busy} onClick={() => {
+          if (window.confirm("Link cũ sẽ hết tác dụng ngay. Tạo link mới?")) run(() => renewLink(session.session_id));
+        }}>Tạo link mới</button>
+        <button className="underline" disabled={busy} onClick={() => {
+          if (window.confirm("Ứng viên sẽ không vào được phiên này nữa. Thu hồi link?")) run(() => revokeLink(session.session_id));
+        }}>Thu hồi</button>
+      </div>
     </div>
   );
 }
@@ -202,7 +265,7 @@ function StartModal({
   jobs: Job[];
   cands: Candidate[];
   onClose: () => void;
-  onStarted: (id: string) => void;
+  onStarted: () => void;
 }) {
   const [jobId, setJobId] = useState(jobs[0]?.job_id || "");
   const [sortedCands, setSortedCands] = useState<Candidate[]>(cands);
@@ -248,14 +311,14 @@ function StartModal({
     setBusy(true);
     setErr("");
     try {
-      const r = await startInterview({
+      await startInterview({
         candidate_id: candId,
         job_id: jobId,
         mode: "video",
         max_questions: maxQ,
         seniority,
       });
-      onStarted(r.session_id);
+      onStarted();
     } catch (e: any) {
       setErr(e.message);
       setBusy(false);
@@ -371,7 +434,7 @@ function StartModal({
             disabled={busy}
             className="btn-primary flex-1"
           >
-            {busy ? "Đang khởi tạo Engine…" : "Bắt đầu Phỏng vấn"}
+            {busy ? "Đang soạn câu hỏi đầu tiên…" : "Tạo phiên và link"}
           </button>
           <button
             type="button"

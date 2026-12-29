@@ -128,6 +128,8 @@ export interface InterviewSession {
   job_title?: string;
   s_final?: number;
   is_discrepancy_flag?: boolean;
+  link_token?: string | null; // null: chưa có, đã thu hồi, hết hạn hoặc phỏng vấn xong
+  link_expires_at?: string | null;
 }
 
 export interface Explainability {
@@ -187,4 +189,27 @@ export interface AnswerResult {
   done: boolean;
   next_question?: string | null;
   s_interview: number;
+}
+
+export interface User {
+  user_id: string;
+  username: string;
+  role: "admin" | "hr";
+  active?: boolean;
+}
+
+export interface InterviewLink {
+  token: string;
+  expires_at: string; // UTC, "YYYY-MM-DD HH:MM:SS"
+}
+
+export interface CandidateRoom {
+  full_name: string;
+  job_title: string;
+  transcript: Array<{ speaker: "agent" | "candidate"; content: string }>;
+}
+
+export interface CandidateAnswer {
+  done: boolean;
+  next_question: string | null;
 }

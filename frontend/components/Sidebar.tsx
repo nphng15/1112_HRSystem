@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { getHealth } from "@/lib/api";
+import { changePassword, getHealth, logout } from "@/lib/api";
+import { ADMIN_PAGES, useUser } from "@/components/AppShell";
 import type { Health } from "@/lib/types";
 import ThemeToggle from "@/components/ThemeToggle";
 
@@ -31,6 +32,15 @@ const NAV = [
     icon: (
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+      </svg>
+    ),
+  },
+  {
+    href: "/users",
+    label: "Tài khoản",
+    icon: (
+      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M12 11a4 4 0 100-8 4 4 0 000 8zM4 21v-1a6 6 0 016-6h4a6 6 0 016 6v1" />
       </svg>
     ),
   },
@@ -66,6 +76,7 @@ const NAV = [
 
 export default function Sidebar() {
   const path = usePathname();
+  const isAdmin = useUser()?.role === "admin";
   const [health, setHealth] = useState<Health | null>(null);
 
   useEffect(() => {
@@ -75,8 +86,8 @@ export default function Sidebar() {
   const backendUp = health?.ok === true;
 
   return (
-    <aside className="w-60 shrink-0 border-r border-edge bg-panel flex flex-col justify-between select-none">
-      <div>
+    <aside className="w-60 shrink-0 border-r border-edge bg-panel flex flex-col justify-between select-none overflow-y-auto">
+      <div className="flex-1">
         {/* Brand Header */}
         <div className="px-5 py-5 border-b border-edge">
           <div className="flex items-center justify-between gap-2">
@@ -98,7 +109,7 @@ export default function Sidebar() {
 
         {/* Navigation */}
         <nav className="p-3 space-y-1">
-          {NAV.map((n) => {
+          {NAV.filter((n) => isAdmin || !ADMIN_PAGES.includes(n.href)).map((n) => {
             const active = n.href === "/" ? path === "/" : path.startsWith(n.href);
             return (
               <Link
@@ -119,6 +130,8 @@ export default function Sidebar() {
           })}
         </nav>
       </div>
+
+      <Account />
 
       {/* Footer: Backend Health Status */}
       <div className="p-3.5 border-t border-edge bg-ink/40 text-[11px] space-y-2">
@@ -160,5 +173,48 @@ export default function Sidebar() {
         )}
       </div>
     </aside>
+  );
+}
+
+function Account() {
+  const user = useUser();
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [msg, setMsg] = useState("");
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await changePassword(current, next);
+      setCurrent("");
+      setNext("");
+      setOpen(false);
+      setMsg("Đã đổi mật khẩu.");
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "Không đổi được mật khẩu.");
+    }
+  }
+
+  return (
+    <div className="p-3.5 border-t border-edge text-[11px] space-y-2 text-slate-400">
+      <div className="truncate text-slate-200" title={user?.username}>
+        {user?.username} · {user?.role === "admin" ? "Admin" : "HR"}
+      </div>
+      <div className="flex gap-3">
+        <button className="underline" onClick={() => { setOpen(!open); setMsg(""); }}>Đổi mật khẩu</button>
+        <button className="underline" onClick={() => logout().finally(() => { window.location.href = "/login"; })}>Đăng xuất</button>
+      </div>
+      {open && (
+        <form onSubmit={save} className="space-y-2">
+          <input className="inp text-xs" type="password" placeholder="Mật khẩu hiện tại" aria-label="Mật khẩu hiện tại"
+            autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+          <input className="inp text-xs" type="password" placeholder="Mật khẩu mới (từ 8 ký tự)" aria-label="Mật khẩu mới"
+            autoComplete="new-password" required minLength={8} maxLength={128} value={next} onChange={(e) => setNext(e.target.value)} />
+          <button className="btn-primary text-xs w-full">Lưu mật khẩu</button>
+        </form>
+      )}
+      {msg && <p role="status">{msg}</p>}
+    </div>
   );
 }

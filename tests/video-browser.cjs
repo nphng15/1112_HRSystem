@@ -18,6 +18,7 @@ let confidence = { transcript_id: "a1", status: "unavailable", score: null };
     let posts = 0, loads = 0, status = "active", failUpload = null, started = null;
     const transcript = [{ speaker: "agent", transcript_id: "q1", content: "First question?" }];
     const scores = { s_interview: 0.731, flagged: true, flag_type: "injection" };
+    await page.route("**/health", route => route.fulfill({ json: { ok: true } }));
     await page.route("**/api/v1/**", async route => {
       const url = route.request().url();
       let json = { session: { mode: "video", status }, transcript, evaluations: [{ s_interview: 0.731 }], audit: [] };
@@ -40,11 +41,12 @@ let confidence = { transcript_id: "a1", status: "unavailable", score: null };
         json = { text, answer_result: { ...scores, done, next_question: done ? null : "Second question?" } };
       } else if (url.endsWith("/confidence")) {
         json = [confidence];
-      } else if (url.endsWith("/transcript")) {
+      } else if (url.endsWith("/candidate/tok")) {
         loads++;
+        json = { full_name: "Test Person", job_title: "Data Engineer", transcript };
       } else if (url.endsWith("/interview/start")) {
         started = route.request().postDataJSON();
-        json = { session_id: "demo", first_question: "First question?" };
+        json = { session_id: "demo", first_question: "First question?", link: { token: "tok" } };
       } else if (/\/fus/.test(url)) {
         if (route.request().method() === "GET") return route.fulfill({ status: 404, json: {} });
         json = { fusion: { is_discrepancy_flag: true, delta_pct: 60 } };
@@ -53,7 +55,8 @@ let confidence = { transcript_id: "a1", status: "unavailable", score: null };
       } else if (/\/candidates/.test(url)) {
         json = [{ candidate_id: "c1", full_name: "Test Person" }];
       } else if (/\/interview(s|\/sessions|\/list)?(\?|$)/.test(url)) {
-        json = [];
+        json = started ? [{ session_id: "demo", candidate_id: "c1", full_name: "Test Person", mode: "video", status,
+          link_token: "tok", link_expires_at: "2099-01-01 00:00:00" }] : [];
       }
       await route.fulfill({ json });
     });
@@ -82,11 +85,12 @@ let confidence = { transcript_id: "a1", status: "unavailable", score: null };
     // Every new interview is a video interview.
     await page.goto(base, { timeout: 60000 });
     await page.getByRole("button", { name: /Khởi tạo Phiên/ }).first().click();
-    await button("Bắt đầu Phỏng vấn").waitFor();
+    await button("Tạo phiên và link").waitFor();
     assert.equal(await page.getByText("Hình thức phỏng vấn").count(), 0);
-    await button("Bắt đầu Phỏng vấn").click();
-    await page.waitForURL("**/interviews/demo");
+    await button("Tạo phiên và link").click();
+    const link = await page.getByLabel("Link phỏng vấn").inputValue();
     assert.equal(started.mode, "video");
+    await page.goto(link);
 
     // Nothing turns on before the candidate agrees, and typing or audio only is not offered.
     await button("Đồng ý và thử camera, micro").waitFor();

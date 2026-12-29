@@ -4,21 +4,21 @@ import { submitVideo } from "@/lib/api";
 import { answerAudio, answerVideo } from "@/lib/media";
 import type { QuestionVoice } from "@/lib/useQuestionVoice";
 import QuestionVoiceControl from "@/components/QuestionVoiceControl";
-import type { AnswerResult } from "@/lib/types";
+import type { CandidateAnswer } from "@/lib/types";
 
 type Phase = "idle" | "request" | "preview" | "record" | "review" | "send";
 type Props = {
-  sessionId: string;
+  token: string;
   question: number;
   voice: QuestionVoice;
   onCheckDevice: () => void;
-  onAnswer: (text: string, result: AnswerResult) => void;
+  onAnswer: (text: string, result: CandidateAnswer) => void;
   onStale: () => void;
 };
 
 const limit = 50 * 1024 * 1024;
 
-export default function VideoAnswer({sessionId, question, voice, onCheckDevice, onAnswer, onStale}: Props) {
+export default function VideoAnswer({token, question, voice, onCheckDevice, onAnswer, onStale}: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
   const [seconds, setSeconds] = useState(0);
@@ -145,14 +145,16 @@ export default function VideoAnswer({sessionId, question, voice, onCheckDevice, 
     setPhase("send");
     setError("");
     try {
-      const result = await submitVideo(sessionId, clip.current, target.current);
+      const result = await submitVideo(token, clip.current, target.current);
       if (id !== generation.current) return;
       if (!result.answer_result) return reset("Không nhận diện được lời nói. Vui lòng ghi lại.");
       reset();
       onAnswer(result.text, result.answer_result);
     } catch (e) {
       if (id !== generation.current) return;
-      if ((e as {status?: number}).status === 409) {
+      const status = (e as {status?: number}).status;
+      // 404, 410: link bị thu hồi, hết hạn hoặc phỏng vấn đã xong. Tải lại phòng để hiện lý do.
+      if (status === 409 || status === 404 || status === 410) {
         reset("Câu hỏi này đã được lưu trước đó. Đã tải lại phiên.");
         onStale();
         return;

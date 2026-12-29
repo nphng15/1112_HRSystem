@@ -9,11 +9,11 @@ import {
   transcribeAudio,
   getAudioUrl,
   runFusion,
+  staffPath,
 } from "@/lib/api";
 import type { InterviewSession, AnswerResult } from "@/lib/types";
 
 import DeviceCheck from "@/components/DeviceCheck";
-import VideoAnswer from "@/components/VideoAnswer";
 import QuestionVoiceControl from "@/components/QuestionVoiceControl";
 import { useQuestionVoice } from "@/lib/useQuestionVoice";
 
@@ -60,12 +60,12 @@ export default function InterviewRoomPage() {
   } | null>(null);
 
   const isVoiceMode = sess?.mode === "voice";
-  // Phiên Video là màn hình của ứng viên: điểm và cảnh báo chỉ hiện trong báo cáo của HR.
+  // Phiên Video do ứng viên trả lời qua link riêng; HR chỉ xem ở đây.
   const isVideoMode = sess?.mode === "video";
   const [micRequest, setMicRequest] = useState(false);
-  // null: Video luôn thử khi vào phòng, Voice chỉ thử khi chưa có câu trả lời nào
+  // null: chỉ thử khi chưa có câu trả lời nào
   const [deviceCheck, setDeviceCheck] = useState<boolean | null>(null);
-  const checkingDevice = deviceCheck ?? (isVideoMode || !msgs.some((m) => m.speaker === "candidate"));
+  const checkingDevice = deviceCheck ?? !msgs.some((m) => m.speaker === "candidate");
 
   const clearPendingAudio = useCallback(() => {
     setPendingAudio((prev) => {
@@ -311,7 +311,7 @@ export default function InterviewRoomPage() {
 
   const qCount = msgs.filter((m) => m.speaker === "agent").length;
   const voice = useQuestionVoice(
-    session_id, qCount, (isVoiceMode || isVideoMode) && !checkingDevice && !done);
+    staffPath(session_id), qCount, isVoiceMode && !checkingDevice && !done);
   const maxQ = (sess as any)?.max_questions || 6;
 
   return (
@@ -346,14 +346,12 @@ export default function InterviewRoomPage() {
           <div className="flex items-center gap-4">
             <div className="text-right font-mono text-xs">
               <div className="text-slate-400 text-[11px]">
-                {isVideoMode ? "Câu hỏi: " : "Tiến độ: "}
+                Tiến độ:{" "}
                 <span className="text-white font-semibold">{isVideoMode ? qCount : `${qCount}/${maxQ}`}</span>
               </div>
-              {!isVideoMode && (
-                <div className="text-teal-light text-xs font-semibold">
-                  S_Int: {sInt.toFixed(3)}
-                </div>
-              )}
+              <div className="text-teal-light text-xs font-semibold">
+                S_Int: {sInt.toFixed(3)}
+              </div>
             </div>
           </div>
         </header>
@@ -368,7 +366,7 @@ export default function InterviewRoomPage() {
             msgs.map((m, i) => (
               <MessageBubble
                 key={i}
-                m={isVideoMode ? { ...m, flag: false, s_interview: undefined } : m}
+                m={m}
                 index={i}
               />
             ))
@@ -397,7 +395,7 @@ export default function InterviewRoomPage() {
           </div>
         )}
 
-        {!isVideoMode && fused?.fusion?.is_discrepancy_flag && (
+        {fused?.fusion?.is_discrepancy_flag && (
           <div className="mx-6 mb-2 rounded border border-danger/40 bg-danger/15 px-3.5 py-2.5 text-xs text-danger-light flex items-center justify-between font-medium">
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-danger animate-pulse" />
@@ -416,11 +414,7 @@ export default function InterviewRoomPage() {
 
         {/* Khung nhập liệu (Input & Audio Bar) */}
         <div className="p-4 border-t border-edge bg-panel shrink-0">
-          {done && isVideoMode ? (
-            <p className="p-2 text-xs text-teal-light">
-              Buổi phỏng vấn đã hoàn tất. Cảm ơn bạn, câu trả lời đã được gửi đến nhà tuyển dụng. Bạn có thể đóng trang này.
-            </p>
-          ) : done ? (
+          {done ? (
             <div className="flex items-center justify-between p-2 bg-teal-muted border border-teal/30 rounded-md">
               <div className="flex items-center gap-2 text-xs text-teal-light font-medium">
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -435,27 +429,13 @@ export default function InterviewRoomPage() {
                 Xem Báo Cáo Đánh Giá Toàn Diện
               </button>
             </div>
-          ) : (isVoiceMode || isVideoMode) && checkingDevice ? (
-            <DeviceCheck
-              camera={isVideoMode}
-              required={isVideoMode && deviceCheck === null}
-              onDone={() => setDeviceCheck(false)}
-            />
           ) : isVideoMode ? (
-            <div className="space-y-3">
-              <VideoAnswer
-                sessionId={session_id}
-                question={qCount}
-                voice={voice}
-                onStale={loadSession}
-                onCheckDevice={() => setDeviceCheck(true)}
-                onAnswer={(text, result) => {
-                  setErr("");
-                  setMsgs((m) => [...m, { speaker: "candidate", content: text }]);
-                  handleResult(result);
-                }}
-              />
-            </div>
+            <p className="p-2 text-xs text-slate-300">
+              Ứng viên trả lời phiên này qua link riêng. Lấy link ở{" "}
+              <Link href="/interviews" className="underline">danh sách phiên phỏng vấn</Link>.
+            </p>
+          ) : isVoiceMode && checkingDevice ? (
+            <DeviceCheck camera={false} required={false} onDone={() => setDeviceCheck(false)} />
           ) : isVoiceMode ? (
             <div className="space-y-3">
               {(pendingAudio || transcribing) && (
@@ -638,64 +618,51 @@ export default function InterviewRoomPage() {
               <span className="text-slate-500 font-sans">Chế độ vấn đáp:</span>
               <span className="text-slate-200 capitalize">{sess?.mode || "text"}</span>
             </div>
-            {!isVideoMode && (
-              <div className="flex justify-between pt-1 border-t border-edge/40">
-                <span className="text-slate-400 font-sans">S_Interview hiện tại:</span>
-                <span className="font-bold text-teal-light">{sInt.toFixed(3)}</span>
-              </div>
-            )}
+            <div className="flex justify-between pt-1 border-t border-edge/40">
+              <span className="text-slate-400 font-sans">S_Interview hiện tại:</span>
+              <span className="font-bold text-teal-light">{sInt.toFixed(3)}</span>
+            </div>
           </div>
         </div>
 
-        {isVideoMode ? (
-          <div className="rounded-lg border border-edge bg-ink/50 p-4 space-y-2 text-[11px] text-slate-300 leading-relaxed">
-            <div className="font-semibold text-white text-xs">Cách trả lời</div>
-            <p>Mỗi câu hỏi ghi một video riêng, tối đa 3 phút.</p>
-            <p>Bạn có thể xem lại và quay lại trước khi gửi.</p>
-            <p>Nhìn vào camera và nói với âm lượng như lúc thử micro.</p>
-          </div>
-        ) : (
-          <>
-            {/* Hệ thống 3 Tác tử (Multi-Agent Info) */}
-            <div className="rounded-lg border border-edge bg-ink/50 p-4 space-y-2.5 text-[11px]">
-              <div className="font-semibold text-white text-xs flex items-center gap-1.5 pb-1 border-b border-edge">
-                <svg className="w-3.5 h-3.5 text-accent-light" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                </svg>
-                Bộ ba Tác tử Giám định
-              </div>
-
-              <div className="space-y-1">
-                <span className="font-semibold text-slate-200 block">1. Interviewer Agent:</span>
-                <p className="text-slate-400 text-[10px] leading-relaxed">
-                  Sinh câu hỏi động bám sát CV + JD + cấp bậc thâm niên.
-                </p>
-              </div>
-
-              <div className="space-y-1">
-                <span className="font-semibold text-danger-light block">2. Inspector Agent:</span>
-                <p className="text-slate-400 text-[10px] leading-relaxed">
-                  Phát hiện và vô hiệu hóa tấn công Prompt Injection / trốn tránh câu hỏi.
-                </p>
-              </div>
-
-              <div className="space-y-1">
-                <span className="font-semibold text-teal-light block">3. Evaluator Agent:</span>
-                <p className="text-slate-400 text-[10px] leading-relaxed">
-                  Chấm điểm độc lập theo 4 tiêu chí: Liên quan, Đầy đủ, Mạch lạc, Chuẩn xác.
-                </p>
-              </div>
+          {/* Hệ thống 3 Tác tử (Multi-Agent Info) */}
+          <div className="rounded-lg border border-edge bg-ink/50 p-4 space-y-2.5 text-[11px]">
+            <div className="font-semibold text-white text-xs flex items-center gap-1.5 pb-1 border-b border-edge">
+              <svg className="w-3.5 h-3.5 text-accent-light" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+              </svg>
+              Bộ ba Tác tử Giám định
             </div>
 
-            {/* Nút tắt xem báo cáo */}
-            <Link
-              href={`/interviews/${session_id}/report`}
-              className="btn-ghost w-full text-center text-xs py-2 block"
-            >
-              Mở Báo cáo & Bằng chứng Giải trình
-            </Link>
-          </>
-        )}
+            <div className="space-y-1">
+              <span className="font-semibold text-slate-200 block">1. Interviewer Agent:</span>
+              <p className="text-slate-400 text-[10px] leading-relaxed">
+                Sinh câu hỏi động bám sát CV + JD + cấp bậc thâm niên.
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <span className="font-semibold text-danger-light block">2. Inspector Agent:</span>
+              <p className="text-slate-400 text-[10px] leading-relaxed">
+                Phát hiện và vô hiệu hóa tấn công Prompt Injection / trốn tránh câu hỏi.
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <span className="font-semibold text-teal-light block">3. Evaluator Agent:</span>
+              <p className="text-slate-400 text-[10px] leading-relaxed">
+                Chấm điểm độc lập theo 4 tiêu chí: Liên quan, Đầy đủ, Mạch lạc, Chuẩn xác.
+              </p>
+            </div>
+          </div>
+
+          {/* Nút tắt xem báo cáo */}
+          <Link
+            href={`/interviews/${session_id}/report`}
+            className="btn-ghost w-full text-center text-xs py-2 block"
+          >
+            Mở Báo cáo & Bằng chứng Giải trình
+          </Link>
       </aside>
     </div>
   );
