@@ -4,6 +4,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { execFileSync } = require("node:child_process");
 
+const sample = process.env.SAMPLE_OUT || `${fs.mkdtempSync(`${require("node:os").tmpdir()}/video-`)}/answer.webm`;
+
 let confidence = { transcript_id: "a1", status: "unavailable", score: null };
 
 (async () => {
@@ -15,35 +17,56 @@ let confidence = { transcript_id: "a1", status: "unavailable", score: null };
     const page = await browser.newPage();
     page.setDefaultTimeout(15000);
     page.on("pageerror", e => { console.error(e.message); process.exitCode = 1; });
-    let posts = 0, loads = 0, status = "active", failUpload = null, started = null;
+    let opened = false, remaining = 120, starts = 0, skips = 0, expired = false, away = null;
+    const asked = () => transcript.filter(t => t.speaker === "agent").length;
+    let posts = 0, loads = 0, status = "active", failUpload = null, started = null, delay = 0;
     const transcript = [{ speaker: "agent", transcript_id: "q1", content: "First question?" }];
     const scores = { s_interview: 0.731, flagged: true, flag_type: "injection" };
+    function answer(text) {
+      const number = asked(), done = number === 3;
+      transcript.push({ speaker: "candidate", transcript_id: `a${number}`, content: text, injection_flag: true,
+        injection_reason: "matched injection pattern", scores: { s_interview: 0.731 } });
+      if (done) status = "completed";
+      else transcript.push({ speaker: "agent", transcript_id: `q${number + 1}`, content: `Question number ${number + 1}?` });
+      opened = false;
+      return { ...scores, text, done };
+    }
     await page.route("**/health", route => route.fulfill({ json: { ok: true } }));
     await page.route("**/api/v1/**", async route => {
       const url = route.request().url();
-      let json = { session: { mode: "video", status }, transcript, evaluations: [{ s_interview: 0.731 }], audit: [] };
+      let json = { session: { mode: "video", status }, transcript, evaluations: [{ s_interview: 0.731 }], audit: [],
+        signals: [{ transcript_id: "a1", silence_seconds: 12.4, away: 2, restarts: 1 }] };
       if (url.includes("/video?")) {
         posts++;
         if (failUpload) return route.fulfill(failUpload);
+        if (delay) await new Promise(r => setTimeout(r, delay));
         const raw = route.request().postDataBuffer();
-        const codecs = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", "-"], { input: raw }).toString();
+        fs.writeFileSync(sample, raw);
+        const codecs = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", sample]).toString();
         assert.match(codecs, /vp8|vp9/);
         assert.match(codecs, /opus/);
-        if (process.env.SAMPLE_OUT) fs.writeFileSync(process.env.SAMPLE_OUT, raw);
-        const asked = Number(new URL(url).searchParams.get("question"));
-        assert.equal(asked, transcript.filter(t => t.speaker === "agent").length);
-        const text = `Spoken answer ${asked}`;
-        transcript.push({ speaker: "candidate", transcript_id: `a${asked}`, content: text, injection_flag: true,
-          injection_reason: "matched injection pattern", scores: { s_interview: 0.731 } });
-        const done = asked === 2;
-        if (done) status = "completed";
-        else transcript.push({ speaker: "agent", transcript_id: "q2", content: "Second question?" });
-        json = { text, answer_result: { ...scores, done, next_question: done ? null : "Second question?" } };
+        const query = new URL(url).searchParams;
+        away = Number(query.get("away"));
+        assert.equal(Number(query.get("question")), asked());
+        json = answer(`Spoken answer ${asked()}`);
+      } else if (url.includes("/skip?")) {
+        skips++;
+        json = answer("");
+      } else if (url.endsWith("/open")) {
+        opened = true;
+        json = { content: transcript.at(-1).content, expired };
+      } else if (/\/question\/\d+\/start$/.test(url)) {
+        assert.ok(opened, "the clock must not start before the question is opened");
+        starts++;
+        json = { remaining };
+      } else if (url.endsWith("/speech")) {
+        return route.fulfill({ status: 503, json: { detail: "no voice" } });
       } else if (url.endsWith("/confidence")) {
         json = [confidence];
       } else if (url.endsWith("/candidate/tok")) {
         loads++;
-        json = { full_name: "Test Person", job_title: "Data Engineer", transcript };
+        json = { full_name: "Test Person", job_title: "Data Engineer", question: asked(), opened,
+          transcript: opened || status === "completed" ? transcript : transcript.slice(0, -1) };
       } else if (url.endsWith("/interview/start")) {
         started = route.request().postDataJSON();
         json = { session_id: "demo", first_question: "First question?", link: { token: "tok" } };
@@ -102,83 +125,120 @@ let confidence = { transcript_id: "a1", status: "unavailable", score: null };
     await button("Nói thử 5 giây").click();
     await page.getByRole("button", { name: /phỏng vấn$/ }).click();
 
-    // Question 1: camera opens by itself, retake, failed upload keeps the clip.
-    await button("Bắt đầu ghi hình").waitFor();
+    // The question stays hidden and nothing records until the candidate asks for it.
+    await button("Bắt đầu câu 1").waitFor();
+    assert.equal(await page.getByText("First question?").count(), 0);
+    assert.equal(await live(), 0);
+    await button("Bắt đầu câu 1").click();
+    await page.getByText("First question?").waitFor();
+    await page.getByText(/Đang ghi, còn 1:5\d/).waitFor();
+    await page.getByText(/Không phát được giọng đọc/).waitFor();
     assert.equal(await page.evaluate(() => window.asked.audio.autoGainControl), false,
       "Chrome's automatic gain moves speech outside the level the voice model was trained on");
-    await button("Bắt đầu ghi hình").click();
-    await page.getByText(/Đang ghi: 1 s/).waitFor();
-    await button("Dừng ghi hình").click();
-    await button("Gửi câu trả lời").waitFor();
-    await stopped();
-    await button("Quay lại câu này").click();
-    await button("Bắt đầu ghi hình").click();
-    await page.getByText(/Đang ghi: 1 s/).waitFor();
-    await button("Dừng ghi hình").click();
-    assert.equal(posts, 0);
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/recording.png` });
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.waitForTimeout(700);
+
+    // A failed upload keeps the answer; there is no preview and no second take.
     failUpload = { status: 500, body: "Internal Server Error" };
     await button("Gửi câu trả lời").click();
-    await page.getByText(/Video vẫn được giữ/).waitFor();
+    await page.getByText(/Câu trả lời vẫn được giữ/).waitFor();
+    await stopped();
+    assert.equal(await button("Quay lại câu này").count(), 0);
     failUpload = null;
-    await button("Gửi câu trả lời").click();
+    delay = 1500;
+    await button("Gửi lại").click();
+    await page.getByText("AI đang xử lý câu trả lời của bạn").waitFor();
+    assert.equal(await button("Câu hỏi tiếp theo").count(), 0, "the next question is not ready yet");
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/waiting.png` });
+    delay = 0;
 
-    // Question 2 follows without any score or alert.
-    await page.getByText("Spoken answer 1").waitFor();
-    await page.getByText("Second question?").waitFor();
-    await button("Bắt đầu ghi hình").waitFor();
+    // The next question waits for the candidate, without any score or alert.
+    await button("Câu hỏi tiếp theo").waitFor();
+    assert.equal(away, 1);
+    assert.equal(await page.getByText("Question number 2?").count(), 0);
     await hidden("after an answer");
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/next.png` });
 
-    // Leaving stops the camera and does not reopen it.
+    // A camera problem is found before the question is shown.
+    await page.evaluate(() => { window.deny = true; });
+    await button("Câu hỏi tiếp theo").click();
+    await page.getByText(/Không thể bật camera/).waitFor();
+    assert.equal(opened, false);
+    await page.evaluate(() => { window.deny = false; });
+
+    // Leaving stops the camera; coming back continues the same question.
+    await button("Câu hỏi tiếp theo").click();
+    await page.getByText(/Đang ghi/).waitFor();
     await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
     await stopped();
     await page.waitForTimeout(500);
     assert.equal(await live(), 0);
-    await page.evaluate(() => { window.deny = true; });
-    await button("Mở lại camera").click();
-    await page.getByText(/Không thể bật camera/).waitFor();
-    await page.evaluate(() => { window.deny = false; });
-    await button("Mở lại camera").click();
-    await button("Bắt đầu ghi hình").click();
-    await page.getByText(/Đang ghi: 1 s/).waitFor();
-    await button("Dừng ghi hình").click();
-    failUpload = { status: 409, json: { detail: "stale" } };
-    const before = loads;
-    await button("Gửi câu trả lời").click();
-    await page.getByText(/đã được lưu trước đó/).waitFor();
-    await page.waitForTimeout(300);
-    assert.equal(loads, before + 1);
-    await hidden("after a reload");
-    failUpload = null;
+    assert.equal(posts, 2);
+    await page.reload();
+    await button("Đồng ý và thử camera, micro").click();
+    await button("Nói thử 5 giây").click();
+    await page.getByRole("button", { name: /phỏng vấn$/ }).click();
+    await page.getByText("Bạn đang dở câu 2").waitFor();
+    await page.getByText("Question number 2?").waitFor();
 
     // Permission that arrives after leaving must not leave the camera on.
     await page.evaluate(() => { window.defer = true; window.release = null; });
-    await button("Mở lại camera").click();
+    await button("Tiếp tục câu này").click();
     await page.waitForFunction(() => !!window.release);
     await page.evaluate(() => { window.dispatchEvent(new Event("pagehide")); window.defer = false; window.release(); });
     await stopped();
 
-    await button("Mở lại camera").click();
-    await button("Thử lại thiết bị").click();
-    await button("Quay lại phỏng vấn").click();
-    await button("Bắt đầu ghi hình").click();
-    await page.getByText(/Đang ghi: 1 s/).waitFor();
-    await button("Dừng ghi hình").click();
+    // An answer that was already saved reloads the room.
+    failUpload = { status: 409, json: { detail: "stale" } };
+    await button("Tiếp tục câu này").click();
+    await page.getByText(/Đang ghi/).waitFor();
+    await page.waitForTimeout(700);
+    const before = loads;
     await button("Gửi câu trả lời").click();
+    await page.getByText(/Đã tải lại phiên/).waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(loads, before + 1);
+    // A broken file cannot be sent again, so it is recorded again.
+    failUpload = { status: 422, json: { detail: "bad" } };
+    await button("Tiếp tục câu này").click();
+    await page.getByText(/Đang ghi/).waitFor();
+    await page.waitForTimeout(700);
+    await button("Gửi câu trả lời").click();
+    await page.getByText(/Video bị lỗi/).waitFor();
+    await hidden("after a reload");
+    failUpload = null;
+
+    // When time runs out the answer is sent by itself.
+    remaining = 4;
+    await button("Tiếp tục câu này").click();
+    await page.getByText(/Đang ghi, còn 0:0/).waitFor();
+    await button("Câu hỏi tiếp theo").waitFor();
+    assert.equal(posts, 5);
+    await page.getByText("Spoken answer 2").waitFor();
+
+    // No time left at all: counted as no answer, nothing is recorded.
+    expired = true;
+    const started_ = starts;
+    await button("Câu hỏi tiếp theo").click();
     await page.getByText(/đã hoàn tất. Cảm ơn bạn/).waitFor();
+    await page.getByText("(Không có câu trả lời)").waitFor();
+    assert.deepEqual([starts, skips, posts], [started_, 1, 5]);
     await stopped();
     await hidden("at the end");
-    assert.equal(posts, 4);
 
     // HR sees the result in the report.
     await page.goto(`${base}/demo/report`);
     await page.getByText(/Độ tự tin.*Không có kết quả/).waitFor();
     await page.getByText(/Câu trả lời dài thường bị chấm thấp hơn/).waitFor();
+    await page.getByText("Im lặng 12 giây trước khi nói, rời trang 2 lần, đã ghi lại từ đầu. Chỉ để tham khảo.").waitFor();
+    await page.getByText("Không có câu trả lời.").waitFor();
     for (const [score, label] of [[0, "Thấp tương đối (0/3)"], [0.5, "Thấp tương đối (0,5/3)"], [1, "Thấp tương đối (1/3)"], [1.5, "Cao tương đối (1,5/3)"],
       [2, "Cao tương đối (2/3)"], [2.5, "Cao tương đối (2,5/3)"], [3, "Cao tương đối (3/3)"]]) {
       confidence = { transcript_id: "a1", status: "ready", score };
       await page.reload();
       await page.getByText(`${label} · chưa xác minh chiều nhãn`).waitFor();
     }
-    console.log("PASS: default mode, consent, per-question recording, retake, retry, stale question, hidden scores, camera release, completion, report");
+    console.log("PASS: consent, hidden question, automatic recording, retry, wait, resume, broken file, time limit, no answer, hidden scores, camera release, report");
   } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

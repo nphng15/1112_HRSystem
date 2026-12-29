@@ -1,8 +1,8 @@
 # Giọng đọc câu hỏi
 
-Phiên Video và Voice đọc mỗi câu hỏi thành tiếng bằng [Piper](https://github.com/OHF-Voice/piper1-gpl), chạy trên CPU của backend. Câu hỏi không được gửi ra ngoài. Chữ vẫn hiện trên màn hình, ứng viên có thể nghe lại hoặc dừng đọc.
+Phiên Video và Voice đọc mỗi câu hỏi thành tiếng bằng [Piper](https://github.com/OHF-Voice/piper1-gpl), chạy trên CPU của backend. Câu hỏi không được gửi ra ngoài. Chữ vẫn hiện trên màn hình. Phiên Voice nghe lại được; phiên Video đọc một lần, vì đọc xong là đồng hồ trả lời chạy.
 
-Nút ghi chỉ bật khi AI đọc xong, để giọng AI không lọt vào video và làm lệch điểm độ tự tin.
+Việc ghi chỉ bắt đầu khi AI đọc xong, để giọng AI không lọt vào video và làm lệch điểm độ tự tin.
 
 ## Cài đặt
 

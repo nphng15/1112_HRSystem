@@ -211,10 +211,20 @@ export interface InterviewLink {
 export interface CandidateRoom {
   full_name: string;
   job_title: string;
+  question: number; // câu đang chờ; nội dung chỉ có trong transcript khi đã mở
+  opened: boolean;
   transcript: Array<{ speaker: "agent" | "candidate"; content: string }>;
 }
 
 export interface CandidateAnswer {
+  text: string;
   done: boolean;
-  next_question: string | null;
+}
+
+/** Dấu hiệu để HR tham khảo, không tính điểm. `silence_seconds` null: không nghe thấy tiếng nói. */
+export interface AnswerSignal {
+  transcript_id: string;
+  silence_seconds: number | null;
+  away: number;
+  restarts: number;
 }

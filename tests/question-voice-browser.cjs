@@ -21,7 +21,7 @@ function tone() {
   async function room(mode, run) {
     const page = await browser.newPage();
     page.setDefaultTimeout(15000);
-    const state = { read: [], fail: false };
+    const state = { read: [], starts: 0, fail: false };
     await page.route("**/health", route => route.fulfill({ json: { ok: true } }));
     await page.route("**/api/v1/**", route => {
       const url = route.request().url();
@@ -32,7 +32,16 @@ function tone() {
           : route.fulfill({ body: tone(), contentType: "audio/wav" });
       }
       if (url.includes("/video?")) {
-        return route.fulfill({ json: { text: "Spoken answer", answer_result: { done: false, next_question: "Second question?" } } });
+        return route.fulfill({ json: { text: "Spoken answer", done: false } });
+      }
+      const opening = url.match(/\/question\/(\d+)\/open$/);
+      if (opening) return route.fulfill({ json: { content: opening[1] === "1" ? "First question?" : "Second question?", expired: false } });
+      if (url.endsWith("/start")) {
+        state.starts++;
+        return route.fulfill({ json: { remaining: 120 } });
+      }
+      if (url.endsWith("/candidate/demo")) {
+        return route.fulfill({ json: { full_name: "", job_title: "", question: 1, opened: false, transcript: [] } });
       }
       return route.fulfill({ json: { session: { mode, status: "active" }, evaluations: [], audit: [],
         transcript: [{ speaker: "agent", transcript_id: "q1", content: "First question?" }] } });
@@ -49,29 +58,30 @@ function tone() {
       assert.deepEqual(state.read, [], "the question must not play over the microphone check");
       await page.getByRole("button", { name: /phỏng vấn$/ }).click();
 
-      // The interviewer's voice must never end up in the recording.
+      // The interviewer's voice must never end up in the recording, nor use up the answer time.
+      await button("Bắt đầu câu 1").click();
       await page.getByText("AI đang đọc câu hỏi").waitFor();
-      await button("Bắt đầu ghi hình").waitFor();
-      assert.equal(await button("Bắt đầu ghi hình").isDisabled(), true);
-      await button("Nghe lại câu hỏi").waitFor();
-      assert.equal(await button("Bắt đầu ghi hình").isDisabled(), false);
-      assert.deepEqual(state.read, [1]);
-
-      await button("Nghe lại câu hỏi").click();
-      await page.getByText("AI đang đọc câu hỏi").waitFor();
-      await button("Dừng đọc").click();
-      await button("Bắt đầu ghi hình").click();
-      await page.getByText(/Đang ghi: 1 s/).waitFor();
-      assert.equal(await button("Nghe lại câu hỏi").count(), 0);
-      await button("Dừng ghi hình").click();
-
-      // The next question plays by itself; without a voice the text is enough.
-      state.fail = true;
+      assert.equal(state.starts, 0);
+      assert.equal(await page.getByText(/Đang ghi/).count(), 0);
+      await page.getByText(/Đang ghi/).waitFor();
+      assert.deepEqual([state.read, state.starts], [[1], 1]);
+      await page.waitForTimeout(700);
       await button("Gửi câu trả lời").click();
-      await page.getByText("Second question?").waitFor();
+
+      // The next question is read as soon as it is opened; the candidate may answer right away.
+      await button("Câu hỏi tiếp theo").click();
+      await page.getByText("AI đang đọc câu hỏi").waitFor();
+      await button("Trả lời ngay").click();
+      await page.getByText(/Đang ghi/).waitFor();
+      await page.waitForTimeout(2500);
+      assert.deepEqual([state.read, state.starts], [[1, 2], 2]);
+      await button("Gửi câu trả lời").click();
+
+      // Without a voice the text is enough.
+      state.fail = true;
+      await button("Câu hỏi tiếp theo").click();
       await page.getByText(/Không phát được giọng đọc/).waitFor();
-      assert.equal(state.read.at(-1), 2);
-      assert.equal(await button("Bắt đầu ghi hình").isDisabled(), false);
+      await page.getByText(/Đang ghi/).waitFor();
     });
     await room("voice", async ({ page, button, state }) => {
       await button("Bỏ qua").click();
@@ -88,6 +98,6 @@ function tone() {
       await page.waitForTimeout(500);
       assert.deepEqual(state.read, []);
     });
-    console.log("PASS: reads each question once, blocks recording while speaking, replay, stop, missing voice, voice and text modes");
+    console.log("PASS: reads each question once, records only after the voice, answer early, missing voice, voice and text modes");
   } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

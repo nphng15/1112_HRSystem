@@ -5,7 +5,7 @@ import Link from "next/link";
 import {
   getConfidence, type VideoScore, getEvaluation, getFusion, overrideScore, getExportMd, getAudioUrl,
 } from "@/lib/api";
-import type { Transcript, Evaluation, FusionResult, Explainability, InterviewSession } from "@/lib/types";
+import type { Transcript, Evaluation, FusionResult, Explainability, InterviewSession, AnswerSignal } from "@/lib/types";
 import { Field, Loading, Modal, Notice, PageHeader, ScoreMix, flagReason, personName, score } from "@/components/ui";
 
 const percent = (x: number) => `${Math.round(x * 100)}%`;
@@ -18,6 +18,7 @@ export default function ReportPage() {
     evaluations: Evaluation[];
     fusion: FusionResult | null;
     audit: any[];
+    signals?: AnswerSignal[];
   } | null>(null);
   const [explain, setExplain] = useState<Explainability | null>(null);
   const [err, setErr] = useState("");
@@ -75,6 +76,7 @@ export default function ReportPage() {
   const skills = explain?.evidence.cv_skills || [];
   const parts = explain?.screening_breakdown;
   const evaluations = new Map(data.evaluations.filter((e) => e.transcript_id).map((e) => [e.transcript_id!, e]));
+  const signals = new Map((data.signals || []).map((s) => [s.transcript_id, s]));
   const flagged = data.transcript.filter((t) => t.injection_flag).length;
 
   return (
@@ -137,11 +139,13 @@ export default function ReportPage() {
           ) : (
             <li key={t.transcript_id} className="grid gap-x-8 gap-y-4 px-6 py-5 lg:grid-cols-[minmax(0,1fr)_17rem]">
               <div className="space-y-3">
-                <p className="max-w-prose whitespace-pre-wrap break-words leading-relaxed">{t.content}</p>
+                <p className="max-w-prose whitespace-pre-wrap break-words leading-relaxed">{t.content || <i className="text-slate-400">
+                  {signals.get(t.transcript_id)?.silence_seconds != null ? "Có tiếng nhưng không chép được lời." : "Không có câu trả lời."}
+                </i>}</p>
                 {t.injection_flag && <p className="text-danger-light">Bị gắn cờ: {flagReason(t.injection_reason)}</p>}
                 {t.audio_id && <audio controls preload="metadata" src={getAudioUrl(t.audio_id)} className="h-9 w-full max-w-sm" />}
               </div>
-              <TurnScore flagged={t.injection_flag} evaluation={evaluations.get(t.transcript_id)} confidence={confidence[t.transcript_id]} />
+              <TurnScore flagged={t.injection_flag} evaluation={evaluations.get(t.transcript_id)} confidence={confidence[t.transcript_id]} signal={signals.get(t.transcript_id)} />
             </li>
           ))}
         </ol>
@@ -227,7 +231,9 @@ function Override({ sessionId, onSaved, onClose }: { sessionId: string; onSaved:
   );
 }
 
-function TurnScore({ evaluation: e, confidence, flagged }: { flagged: boolean; evaluation?: Evaluation; confidence?: VideoScore }) {
+function TurnScore({ evaluation: e, confidence, flagged, signal }: {
+  flagged: boolean; evaluation?: Evaluation; confidence?: VideoScore; signal?: AnswerSignal;
+}) {
   return (
     <div className="space-y-3">
       {e && <>
@@ -250,6 +256,12 @@ function TurnScore({ evaluation: e, confidence, flagged }: { flagged: boolean; e
         {e.rationale && !flagged && <p className="break-words text-xs text-slate-400">{String(e.rationale)}</p>}
       </>}
       {confidence && <p className="border-t border-edge pt-3 text-xs text-slate-300">Độ tự tin: {confidenceLabel(confidence)}</p>}
+      {signal && (
+        <p className="border-t border-edge pt-3 text-xs text-slate-300">
+          {[signal.silence_seconds != null && `Im lặng ${Math.round(signal.silence_seconds)} giây trước khi nói`,
+            `rời trang ${signal.away} lần`, signal.restarts > 0 && "đã ghi lại từ đầu"].filter(Boolean).join(", ")}. Chỉ để tham khảo.
+        </p>
+      )}
     </div>
   );
 }

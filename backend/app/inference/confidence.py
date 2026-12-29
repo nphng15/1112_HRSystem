@@ -32,16 +32,23 @@ def audio_levels(bundle, features):
     return logits.argmax(axis=-1)
 
 
+def first_frame(path, times):
+    """Bỏ các khung lúc ứng viên còn suy nghĩ, khớp với phần tiếng đã cắt (interview_video.skip_silence)."""
+    start = Path(path).with_suffix(".begin")
+    begin = float(start.read_text()) if start.exists() else 0.0
+    return min(int(np.searchsorted(times, begin)), len(times) - 1)
+
+
 def frames(path):
     """WebM from MediaRecorder may have no duration or index. Decode sequentially."""
     import av
     from PIL import Image
 
     with av.open(path, format="matroska") as video:
-        count = sum(1 for _ in video.decode(video=0))
-    if not count:
+        times = [frame.time or 0.0 for frame in video.decode(video=0)]
+    if not times:
         raise ValueError("Empty video")
-    indices = np.linspace(0, count - 1, 32).astype(int)
+    indices = np.linspace(first_frame(path, times), len(times) - 1, 32).astype(int)
     sampled = {}
     with av.open(path, format="matroska") as video:
         for i, frame in enumerate(video.decode(video=0)):

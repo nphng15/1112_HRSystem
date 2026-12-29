@@ -43,7 +43,8 @@ class InterviewEngine:
         """Inspector kiểm duyệt rồi Evaluator chấm (nếu sạch)."""
         transcript = state.setdefault("transcript", [])
         last_q = next((t for t in reversed(transcript) if t.get("speaker") == "agent"), {})
-        verdict = self.inspector.inspect(answer)
+        # Im lặng tới hết giờ không phải gian lận: chấm 0 điểm như một câu bỏ trống.
+        verdict = self.inspector.inspect(answer) if answer.strip() else {"flag": False, "type": "none", "reason": ""}
 
         turn: Turn = {
             "turn_index": len(transcript),

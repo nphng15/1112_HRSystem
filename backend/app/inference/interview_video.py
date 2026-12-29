@@ -11,6 +11,8 @@ import numpy as np
 from fastapi import HTTPException
 
 MAX_BYTES = 50 * 1024 * 1024
+MAX_SECONDS = 130  # đồng hồ 120 giây, cộng phần lệch khi trình duyệt dừng ghi
+LEAD = 0.3  # giữ lại một chút trước tiếng nói đầu tiên
 log = logging.getLogger(__name__)
 
 
@@ -85,20 +87,38 @@ def decode(path):
             ["ffprobe", *source, "-select_streams", "v:0",
              "-show_entries", "packet=pts_time", "-of", "csv=p=0"],
             check=True, capture_output=True, timeout=30, text=True).stdout.split()
-        if max(float(p.strip(",")) for p in packets if p.strip(",") != "N/A") > 180:
+        if max(float(p.strip(",")) for p in packets if p.strip(",") != "N/A") > MAX_SECONDS:
             raise ValueError
         result = subprocess.run([
             "ffmpeg", "-nostdin", "-xerror", "-progress", "pipe:1", "-threads", "2", *source,
-            "-map", "0:a:0", "-t", "181", "-ac", "1", "-ar", "16000", "-f", "s16le", str(pcm),
-            "-map", "0:v:0", "-t", "181", "-fps_mode", "passthrough", "-f", "null", "-"
+            "-map", "0:a:0", "-t", str(MAX_SECONDS + 1), "-ac", "1", "-ar", "16000", "-f", "s16le", str(pcm),
+            "-map", "0:v:0", "-t", str(MAX_SECONDS + 1), "-fps_mode", "passthrough", "-f", "null", "-"
         ], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=120, text=True)
         stats = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
-        if (int(stats["frame"]) < 1 or int(stats["out_time_us"]) > 180_000_000
-                or not 0 < pcm.stat().st_size <= 180 * 32000):
+        if (int(stats["frame"]) < 1 or int(stats["out_time_us"]) > MAX_SECONDS * 1_000_000
+                or not 0 < pcm.stat().st_size <= MAX_SECONDS * 32000):
             raise ValueError
     except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
         log.error("Could not decode an interview video: %s: %s", type(exc).__name__, exc)
         raise HTTPException(503, "Không thể xử lý video trên máy chủ.")
     except (subprocess.CalledProcessError, ValueError, KeyError):
-        raise HTTPException(422, "Cần video WebM VP8/VP9 có tiếng Opus, tối đa 3 phút và 1080p.")
+        raise HTTPException(422, "Cần video WebM VP8/VP9 có tiếng Opus, tối đa 2 phút và 1080p.")
     return np.fromfile(pcm, dtype="<i2").astype(np.float32) / 32768
+
+
+def speech_start(signal):
+    """Giây bắt đầu nói, None nếu không có tiếng nói."""
+    try:
+        from faster_whisper.vad import get_speech_timestamps
+    except ImportError:  # chép lời bằng thư viện khác: bỏ qua dấu hiệu tham khảo này
+        return None
+    speech = get_speech_timestamps(signal)
+    return speech[0]["start"] / 16000 if speech else None
+
+
+def skip_silence(path, signal, silence):
+    """Bỏ đoạn suy nghĩ ở đầu khi chấm tự tin: clip huấn luyện không có đoạn này."""
+    begin = max(0.0, silence - LEAD)
+    signal = signal[int(begin * 16000):]
+    (signal * 32768).astype("<i2").tofile(path.with_suffix(".pcm"))
+    path.with_suffix(".begin").write_text(str(begin))

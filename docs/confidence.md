@@ -25,7 +25,7 @@ E2 cần môi trường Python riêng: nó dùng transformers 5.20.2, còn ranke
 
 Cần FFmpeg và ffprobe trên PATH, DB đã khởi tạo và faster-whisper hoạt động. Nếu bỏ CONFIDENCE_BASE, Qwen/Qwen3-VL-2B-Instruct cần có trong cache Hugging Face. Thiếu CONFIDENCE_DIR sẽ tắt chấm điểm. Khởi chạy frontend như README, dùng Chrome trên localhost hoặc HTTPS.
 
-Phiên tạo từ giao diện luôn dùng camera và micro, ứng viên vào bằng link riêng. Mọi câu phải trả lời bằng camera và micro: camera tự mở ở mỗi câu, ứng viên ghi, xem lại, quay lại nếu muốn rồi gửi. Mỗi câu tối đa 180 giây, 50 MiB, WebM. Màn hình phỏng vấn không hiện điểm hay cảnh báo của Inspector; HR xem trong báo cáo. API của ứng viên không trả những dữ liệu này, xem [phân quyền](access-control.md).
+Phiên tạo từ giao diện luôn dùng camera và micro, ứng viên vào bằng link riêng. Mọi câu phải trả lời bằng camera và micro: mỗi câu có 2 phút, tối đa 50 MiB, WebM, không xem lại được, xem [luồng trả lời](timed-interview.md). Màn hình phỏng vấn không hiện điểm hay cảnh báo của Inspector; HR xem trong báo cáo. API của ứng viên không trả những dữ liệu này, xem [phân quyền](access-control.md).
 
 Phiên Voice và Text cũ vẫn mở được nhưng không có trên màn hình tạo phiên và không chấm độ tự tin. DB tạo trước khi có chế độ Video được nâng cấp tự động khi mở phiên Video đầu tiên; nên sao lưu DB trước. Transcript và kết quả tồn tại trong DB.
 
@@ -34,6 +34,7 @@ Khi vào phòng Video, ứng viên đọc thông báo ghi hình, đồng ý rồ
 ### Luồng chấm
 
 1. Trong phỏng vấn, mỗi video được chép lời, Inspector kiểm tra prompt injection, rồi video được giữ trong HR_VIDEO_TEMP/held-<transcript_id>. Mặc định là ~/.hrsystem/video-temp.
+   Đoạn im lặng lúc ứng viên suy nghĩ ở đầu video được bỏ ở cả tiếng lẫn hình, chỉ chừa 0,3 giây, vì camera ghi ngay khi AI đọc xong.
 2. Khi phiên chuyển sang completed, backend yêu cầu Ollama và Whisper nhả VRAM, rồi InspectorAgent.assess_confidence chấm lần lượt từng video, timeout 300 giây mỗi video. Whisper và Ollama tự nạp lại khi có người dùng tiếp.
 3. Kết quả được lưu trước, sau đó video bị xóa.
 

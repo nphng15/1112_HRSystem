@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 import pandas as pd
 
-from backend.app import auth
+from backend.app import answer_clock, auth
 from backend.app import db as dbx
 from backend.app.parser.file_parser import extract_text, detect_format
 from backend.app.parser.pii_remover import PIIRemover
@@ -907,70 +907,136 @@ async def submit_audio(
 
 @app.get("/api/v1/candidate/{token}")
 def candidate_room(token: str):
-    """Phòng phỏng vấn của ứng viên. Không trả điểm, cờ hay mã phiên."""
+    """Phòng phỏng vấn của ứng viên. Không trả điểm, cờ, mã phiên hay câu hỏi chưa mở."""
     link = auth.resolve_link(token)
     with dbx.get_conn() as conn:
         turns = dbx.list_transcripts(conn, link["session_id"])
-    return {"full_name": link["full_name"], "job_title": link["job_title"],
+        question = sum(t["speaker"] == "agent" for t in turns)
+        is_open = answer_clock.is_open(conn, link["session_id"], question)
+    if turns and turns[-1]["speaker"] == "agent" and not is_open:
+        turns.pop()
+    return {"full_name": link["full_name"], "job_title": link["job_title"], "question": question, "opened": is_open,
             "transcript": [{"speaker": t["speaker"], "content": t["content"]} for t in turns]}
+
+
+def _current_question(sess: Dict[str, Any], question: int) -> str:
+    """Nội dung câu hỏi đang chờ trả lời; 409 nếu `question` không phải câu đó."""
+    state = sess["state"]
+    asked = [t for t in state["transcript"] if t.get("speaker") == "agent"]
+    if state.get("done") or len(asked) != question:
+        raise HTTPException(409, "Câu hỏi này đã có câu trả lời.")
+    return asked[-1].get("content", "")
+
+
+@app.post("/api/v1/candidate/{token}/question/{number}/open")
+def open_question(token: str, number: int = PathParam(ge=1)):
+    """Ứng viên bấm sang câu hỏi: từ lúc này họ mới biết nội dung."""
+    session_id = auth.resolve_link(token)["session_id"]
+    content = _current_question(_session_or_404(session_id), number)
+    with dbx.get_conn() as conn:
+        answer_clock.open_question(conn, session_id, number)
+        return {"content": content, "expired": answer_clock.expired(conn, session_id, number)}
+
+
+def _require_open(conn, session_id: str, number: int) -> None:
+    if not answer_clock.is_open(conn, session_id, number):
+        raise HTTPException(409, "Câu hỏi này chưa được mở.")
 
 
 @app.get("/api/v1/candidate/{token}/question/{number}/speech")
 def candidate_question(token: str, number: int = PathParam(ge=1)):
-    return read_question(auth.resolve_link(token)["session_id"], number)
+    session_id = auth.resolve_link(token)["session_id"]
+    with dbx.get_conn() as conn:
+        _require_open(conn, session_id, number)
+    return read_question(session_id, number)
+
+
+@app.post("/api/v1/candidate/{token}/question/{number}/start")
+def start_question(token: str, number: int = PathParam(ge=1)):
+    """AI đọc xong câu hỏi: đồng hồ chạy. Gọi lại nghĩa là ghi lại, xem `answer_clock`."""
+    session_id = auth.resolve_link(token)["session_id"]
+    _current_question(_session_or_404(session_id), number)
+    with dbx.get_conn() as conn:
+        _require_open(conn, session_id, number)
+        return {"remaining": answer_clock.start(conn, session_id, number)}
+
+
+async def _finish_question(session_id: str, sess: Dict[str, Any], question: int, text: str,
+                           silence: Optional[float], away: int, path=None) -> Dict[str, Any]:
+    """Lưu và chấm câu trả lời. Giữ `path` để chấm tự tin nếu có. MUST NOT hold sess["lock"]."""
+    async with sess["lock"]:
+        _current_question(sess, question)
+        before = copy.deepcopy(sess["state"])
+        try:
+            result = await run_in_threadpool(_process_answer, session_id, sess, text)
+        except Exception:
+            # DB đã rollback; trả state về câu hỏi cũ để ứng viên gửi lại được.
+            sess["state"] = before
+            raise
+    log = logging.getLogger(__name__)
+    tid = result.get("transcript_id")
+    if tid:
+        def save_signals():
+            with dbx.get_conn() as conn:
+                answer_clock.finish(conn, session_id, question, tid, silence, away)
+        try:
+            await run_in_threadpool(save_signals)
+        except Exception:  # câu trả lời đã lưu; thiếu dấu hiệu tham khảo không được chặn phỏng vấn
+            log.exception("Could not save answer signals for %s", session_id)
+        if path is not None:
+            await run_in_threadpool(confidence_worker.hold, session_id, tid, path)
+        if result.get("done"):
+            confidence_worker.wake()
+            try:
+                await run_in_threadpool(run_fusion, session_id, FuseIn())
+            except Exception:  # câu trả lời đã lưu; HR vẫn tính lại được
+                log.exception("Fusion failed for %s", session_id)
+    if result.get("next_question"):
+        try:  # đọc sẵn, để bấm sang câu mới là nghe được ngay
+            await run_in_threadpool(_tts.speak, result["next_question"])
+        except Exception as exc:
+            log.warning("Question voice unavailable: %s", exc)
+    # Ứng viên chỉ biết đã có câu mới hay chưa; điểm và cờ chỉ HR xem được.
+    return {"text": text, "done": bool(result.get("done"))}
+
+
+@app.post("/api/v1/candidate/{token}/question/{number}/skip")
+async def skip_question(token: str, number: int = PathParam(ge=1), away: int = Query(0, ge=0, le=999)):
+    """Hết giờ mà không có video nào, ví dụ đóng trang giữa chừng: ghi nhận là không trả lời."""
+    session_id = (await run_in_threadpool(auth.resolve_link, token))["session_id"]
+    sess = _session_or_404(session_id)
+    _current_question(sess, number)
+
+    def expired():
+        with dbx.get_conn() as conn:
+            return answer_clock.expired(conn, session_id, number)
+
+    if not await run_in_threadpool(expired):
+        raise HTTPException(425, "Câu hỏi này vẫn còn thời gian.")
+    return await _finish_question(session_id, sess, number, "", None, away)
 
 
 @app.post("/api/v1/candidate/{token}/video")
-async def submit_video(token: str, request: Request, question: int):
+async def submit_video(token: str, request: Request, question: int, away: int = Query(0, ge=0, le=999)):
     """`question`: số câu hỏi ứng viên đang thấy. Lệch với phiên -> 409, không chấm lại."""
     session_id = (await run_in_threadpool(auth.resolve_link, token))["session_id"]
     sess = _session_or_404(session_id)
-
-    def require_current():
-        state = sess["state"]
-        asked = sum(t.get("speaker") == "agent" for t in state["transcript"])
-        if state.get("done") or asked != question:
-            raise HTTPException(409, "Câu hỏi này đã có câu trả lời.")
-
     path = interview_video.new_path()
-    submitted = False
     try:
         await asyncio.wait_for(interview_video.receive(request, path), timeout=90)
-        require_current()
+        _current_question(sess, question)
         signal = await run_in_threadpool(interview_video.decode, path)
         if not await run_in_threadpool(_stt.available):
             raise HTTPException(503, "Chưa bật nhận diện giọng nói.")
-        text = await run_in_threadpool(_stt.transcribe, signal)
-        if not text.strip():
-            return {"text": "", "answer_result": None}
-        async with sess["lock"]:
-            require_current()
-            before = copy.deepcopy(sess["state"])
-            try:
-                result = await run_in_threadpool(_process_answer, session_id, sess, text)
-            except Exception:
-                # DB đã rollback; trả state về câu hỏi cũ để ứng viên gửi lại được.
-                sess["state"] = before
-                raise
-        tid = result.get("transcript_id")
-        if tid:
-            submitted = True
-            await run_in_threadpool(confidence_worker.hold, session_id, tid, path)
-            if result.get("done"):
-                confidence_worker.wake()
-                try:
-                    await run_in_threadpool(run_fusion, session_id, FuseIn())
-                except Exception:  # câu trả lời đã lưu; HR vẫn tính lại được
-                    logging.getLogger(__name__).exception("Fusion failed for %s", session_id)
-        # Ứng viên chỉ nhận câu hỏi tiếp theo; điểm và cờ chỉ HR xem được.
-        return {"text": text, "answer_result": {"done": bool(result.get("done")),
-                                                "next_question": result.get("next_question")}}
+        silence = await run_in_threadpool(interview_video.speech_start, signal)
+        text = (await run_in_threadpool(_stt.transcribe, signal)).strip()
+        if text and silence:
+            await run_in_threadpool(interview_video.skip_silence, path, signal, silence)
+        return await _finish_question(session_id, sess, question, text, silence, away, path if text else None)
     except asyncio.TimeoutError:
         raise HTTPException(408, "Tải video quá thời gian.")
     finally:
-        if not submitted:
-            interview_video.cleanup(path)
-
+        interview_video.cleanup(path)  # không làm gì nếu video đã được giữ lại để chấm
 
 @app.get("/api/v1/interview/{session_id}/question/{number}/speech")
 def read_question(session_id: str, number: int = PathParam(ge=1)):
@@ -1138,7 +1204,10 @@ def get_evaluation(session_id: str):
             "evaluations": dbx.list_evaluations(conn, session_id),
             "fusion": dbx.get_fusion_for_session(conn, session_id),
             "audit": dbx.list_audit_for_session(conn, session_id),
+            "signals": answer_clock.signals(conn, session_id),
         }
+
+
 @app.get("/api/v1/status")
 def get_status():
     """B6 — trạng thái + latency perkiraan từng service cho status page."""

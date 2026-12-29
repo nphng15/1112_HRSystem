@@ -351,8 +351,15 @@ export const getConfidence = (session: string) =>
 // ---- Phòng của ứng viên ----
 export const getCandidateRoom = (token: string) => req<CandidateRoom>(candidatePath(token));
 
-export const submitVideo = (token: string, clip: Blob, question: number) =>
-  req<{text: string; answer_result: CandidateAnswer | null}>(
-    `${candidatePath(token)}/video?question=${question}`,
+export const openQuestion = (token: string, question: number) =>
+  req<{content: string; expired: boolean}>(`${candidatePath(token)}/question/${question}/open`, {method: "POST"});
+export const startQuestion = (token: string, question: number) =>
+  req<{remaining: number}>(`${candidatePath(token)}/question/${question}/start`, {method: "POST"});
+export const skipQuestion = (token: string, question: number, away: number) =>
+  req<CandidateAnswer>(`${candidatePath(token)}/question/${question}/skip?away=${away}`, {method: "POST"});
+
+export const submitVideo = (token: string, clip: Blob, question: number, away: number) =>
+  req<CandidateAnswer>(
+    `${candidatePath(token)}/video?question=${question}&away=${away}`,
     {method: "POST", headers: {"Content-Type": "video/webm"}, body: clip}
   );

@@ -163,7 +163,8 @@ export default function DeviceCheck({camera, required, onDone}: Props) {
           <p className="mt-1">
             Buổi phỏng vấn này ghi hình và ghi tiếng từng câu trả lời để chép lời, chấm nội dung và đánh giá
             thử nghiệm độ tự tin (không tính vào điểm tuyển dụng). Video bị xóa sau khi chấm xong; nếu bạn bỏ dở,
-            video bị xóa sau 24 giờ. Bản chép lời và kết quả được lưu lại cho nhà tuyển dụng.
+            video bị xóa sau 24 giờ. Bản chép lời và kết quả được lưu lại cho nhà tuyển dụng,
+            kèm thời gian bạn im lặng trước khi nói và số lần bạn rời khỏi trang này khi đang trả lời.
           </p>
         )}
         <p className="mt-1">Đoạn thử dưới đây chỉ nằm trên máy của bạn, không được gửi đi hay lưu lại.</p>

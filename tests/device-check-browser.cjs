@@ -46,7 +46,7 @@ async function room(dir, dbfs, run, { answered = false, mode = "voice" } = {}) {
     await page.route("**/health", route => route.fulfill({ json: { ok: true } }));
     await page.route("**/api/v1/**", route => {
       if (route.request().method() !== "GET") sent.push(route.request().url());
-      return route.fulfill({ json: { session: { mode, status: "active" }, transcript, evaluations: [], audit: [] } });
+      return route.fulfill({ json: { session: { mode, status: "active" }, question: 1, opened: false, transcript, evaluations: [], audit: [] } });
     });
     await page.addInitScript(() => {
       const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -83,7 +83,7 @@ async function room(dir, dbfs, run, { answered = false, mode = "voice" } = {}) {
       await page.getByText(/Âm lượng phù hợp/).waitFor();
       assert.equal(await page.locator("audio").count(), 1, "the candidate can listen back");
       await button("Vào phỏng vấn").click();
-      await button("Bắt đầu ghi hình").waitFor();
+      await button("Bắt đầu câu 1").waitFor();
     }, { mode: "video", answered: true });
     await room(dir, -26, async ({ page, button, stopped }) => {
       await button("Thử micro").waitFor();

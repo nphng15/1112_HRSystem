@@ -1,11 +1,10 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import { candidatePath, getCandidateRoom } from "@/lib/api";
+import { getCandidateRoom } from "@/lib/api";
 import type { CandidateRoom } from "@/lib/types";
 import DeviceCheck from "@/components/DeviceCheck";
 import VideoAnswer from "@/components/VideoAnswer";
-import { useQuestionVoice } from "@/lib/useQuestionVoice";
 
 /** Phòng phỏng vấn mở bằng link riêng. Máy chủ không gửi điểm hay cảnh báo tới trang này. */
 export default function CandidateRoomPage() {
@@ -26,8 +25,6 @@ export default function CandidateRoomPage() {
   useEffect(load, [load]);
 
   const turns = room?.transcript || [];
-  const question = turns.filter((t) => t.speaker === "agent").length;
-  const voice = useQuestionVoice(candidatePath(token), question, !checking && !done);
 
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [turns.length]);
 
@@ -44,8 +41,8 @@ export default function CandidateRoomPage() {
       <header className="border-b border-edge bg-panel"><div className="mx-auto max-w-3xl px-4 py-4 sm:px-6">
         <h1 className="text-xl font-semibold text-strong">Phỏng vấn: {room.job_title}</h1>
         <p className="text-sm text-slate-400 mt-1">
-          {room.full_name && `Xin chào ${room.full_name}. `}Buổi phỏng vấn bằng tiếng Anh. Mỗi câu ghi một video riêng, tối đa 3 phút,
-          xem lại và quay lại được trước khi gửi. Nếu mất kết nối, hãy mở lại đúng link này để làm tiếp.
+          {room.full_name && `Xin chào ${room.full_name}. `}Buổi phỏng vấn bằng tiếng Anh. AI đọc từng câu hỏi, sau đó bạn có 2 phút
+          để trả lời và không xem lại được. Nếu mất kết nối, hãy mở lại đúng link này để làm tiếp.
         </p>
       </div></header>
 
@@ -54,7 +51,7 @@ export default function CandidateRoomPage() {
           <div key={i} className={`rounded-lg border p-4 text-sm whitespace-pre-wrap ${
             t.speaker === "agent" ? "border-edge bg-panel text-base text-strong sm:mr-12" : "border-transparent bg-accent-muted text-slate-200 ml-6 sm:ml-12"}`}>
             <div className="text-xs text-slate-400 mb-1">{t.speaker === "agent" ? "Người phỏng vấn AI" : "Bạn"}</div>
-            {t.content}
+            {t.content || "(Không có câu trả lời)"}
           </div>
         ))}
         <div ref={bottom} />
@@ -70,15 +67,16 @@ export default function CandidateRoomPage() {
         ) : (
           <VideoAnswer
             token={token}
-            question={question}
-            voice={voice}
+            question={room.question}
+            opened={room.opened}
             onStale={load}
             onCheckDevice={() => setChecking(true)}
-            onAnswer={(text, result) => {
-              const next = result.next_question;
-              setRoom((r) => r && {...r, transcript: [...r.transcript, { speaker: "candidate", content: text },
-                ...(next ? [{ speaker: "agent" as const, content: next }] : [])]});
-              if (result.done) setDone(true);
+            onOpen={(content) => setRoom((r) => !r || r.opened ? r
+              : {...r, opened: true, transcript: [...r.transcript, { speaker: "agent", content }]})}
+            onAnswer={({ text, done }) => {
+              setRoom((r) => r && {...r, question: r.question + 1, opened: false,
+                transcript: [...r.transcript, { speaker: "candidate", content: text }]});
+              setDone(done);
             }}
           />
         )}
