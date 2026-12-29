@@ -90,12 +90,14 @@ File này chỉ cấp GPU cho Ollama. Backend vẫn chạy CPU.
 
 ## Bộ xếp hạng dùng checkpoint
 
-Checkpoint không nằm trong Git hay image. `greedy` chạy được ngay; hai bộ còn lại cần chép file vào `infra/checkpoints/`:
+Checkpoint không nằm trong Git hay image. `greedy` chạy được ngay; `neural` và `fsegnn-pjf` cần chép file vào `infra/checkpoints/`:
 
 ```
 infra/checkpoints/fsegnn_pjf.pt        # HR_RANKER=fsegnn-pjf
 infra/checkpoints/ce_doan_seed13/      # HR_RANKER=neural
 ```
+
+`confit-v2` không cần chép file: lần xếp hạng đầu, backend tải model khoảng 550 MB từ HuggingFace vào `hf_cache` nên cần Internet, và dùng tới khoảng 3 GB RAM.
 
 ## Chuyển sang máy khác không cần mã nguồn
 
