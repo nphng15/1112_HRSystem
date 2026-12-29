@@ -146,8 +146,6 @@ class InterviewerAgent:
                 for s in (state.get("jd_skills") or []):
                     if s.lower() in t.get("content", "").lower():
                         asked.add(s.lower())
-<<<<<<< Updated upstream
-=======
 
         def _is_clean_skill(s: str) -> bool:
             s = (s or "").strip()
@@ -156,7 +154,6 @@ class InterviewerAgent:
             # Tránh chèn câu tiếng Việt dài vào template tiếng Anh
             return s.isascii()
 
->>>>>>> Stashed changes
         ordered = (state.get("must_have") or []) + \
                   [s for s in (state.get("jd_skills") or [])
                    if s not in (state.get("must_have") or [])] + \
@@ -196,20 +193,6 @@ class InterviewerAgent:
                 history=_history_text(transcript, last_n=6),
                 eval_feedback=_format_eval_feedback(last_ans),
                 strategy_directive=directive,
-<<<<<<< Updated upstream
-            )
-            out = self.llm.chat(
-                prompt,
-                "Output ONLY the single interview question itself (no preamble like 'Okay, let's start').",
-                temperature=0.55,
-                max_tokens=140,
-            )
-            if out:
-                lines = [ln.strip().lstrip("0123456789. )-:").strip("\"' ") for ln in out.splitlines() if ln.strip()]
-                q = next((ln for ln in lines if "?" in ln), lines[-1] if lines else "")
-                if q:
-                    return q
-=======
             )
             for _attempt in range(2):
                 out = self.llm.chat(
@@ -223,7 +206,6 @@ class InterviewerAgent:
                     q = next((ln for ln in lines if "?" in ln), lines[-1] if lines else "")
                     if q:
                         return q
->>>>>>> Stashed changes
         return self._fallback_question(state)
 
 
