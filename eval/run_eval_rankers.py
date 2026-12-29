@@ -128,6 +128,14 @@ def make_ranker(name, data, confit_embeddings=None):
         r._load()
         bi = r._load_bi()
         bi.encode = MemoEncode(bi.encode)
+        adj, memo_adj = r._adj, {}
+
+        def cached_adj(ids, pmi):   # đồ thị của một văn bản không phụ thuộc JD đang xét
+            key = (id(pmi), tuple(ids))
+            if key not in memo_adj:
+                memo_adj[key] = adj(ids, pmi)
+            return memo_adj[key]
+        r._adj = cached_adj
     elif name == "confit-v2":
         from backend.app.rag.confit_ranker import ConfitRanker
         r = ConfitRanker(StoredEncoder(confit_embeddings, data) if confit_embeddings else None)
