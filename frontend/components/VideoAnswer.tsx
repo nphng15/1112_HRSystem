@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { submitVideo } from "@/lib/api";
 import { answerAudio, answerVideo } from "@/lib/media";
+import type { QuestionVoice } from "@/lib/useQuestionVoice";
+import QuestionVoiceControl from "@/components/QuestionVoiceControl";
 import type { AnswerResult } from "@/lib/types";
 
 type Phase = "idle" | "request" | "preview" | "record" | "review" | "send";
@@ -9,6 +11,7 @@ type Props = {
   sessionId: string;
   language: string;
   question: number;
+  voice: QuestionVoice;
   onCheckDevice: () => void;
   onAnswer: (text: string, result: AnswerResult) => void;
   onStale: () => void;
@@ -16,7 +19,7 @@ type Props = {
 
 const limit = 50 * 1024 * 1024;
 
-export default function VideoAnswer({sessionId, language, question, onCheckDevice, onAnswer, onStale}: Props) {
+export default function VideoAnswer({sessionId, language, question, voice, onCheckDevice, onAnswer, onStale}: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
   const [seconds, setSeconds] = useState(0);
@@ -169,7 +172,8 @@ export default function VideoAnswer({sessionId, language, question, onCheckDevic
         {phase === "idle" && error && <button className="btn-primary text-xs" onClick={open}>Mở lại camera</button>}
         {phase === "request" && "Đang mở camera và micro…"}
         {phase === "preview" && <>
-          <button className="btn-primary text-xs" onClick={record}>Bắt đầu ghi hình</button>
+          <button className="btn-primary text-xs" onClick={record} disabled={voice.busy}>Bắt đầu ghi hình</button>
+          <QuestionVoiceControl voice={voice} />
           <span>Câu {question} · tối đa 3 phút</span>
           <button className="underline" onClick={onCheckDevice}>Thử lại thiết bị</button>
         </>}

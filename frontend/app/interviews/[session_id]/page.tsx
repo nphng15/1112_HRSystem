@@ -14,6 +14,8 @@ import type { InterviewSession, AnswerResult } from "@/lib/types";
 
 import DeviceCheck from "@/components/DeviceCheck";
 import VideoAnswer from "@/components/VideoAnswer";
+import QuestionVoiceControl from "@/components/QuestionVoiceControl";
+import { useQuestionVoice } from "@/lib/useQuestionVoice";
 
 interface ChatMsg {
   speaker: "agent" | "candidate";
@@ -310,6 +312,8 @@ export default function InterviewRoomPage() {
   }
 
   const qCount = msgs.filter((m) => m.speaker === "agent").length;
+  const voice = useQuestionVoice(
+    session_id, qCount, (isVoiceMode || isVideoMode) && !checkingDevice && !done);
   const maxQ = (sess as any)?.max_questions || 6;
 
   return (
@@ -445,6 +449,7 @@ export default function InterviewRoomPage() {
                 sessionId={session_id}
                 language={sttLang}
                 question={qCount}
+                voice={voice}
                 onStale={loadSession}
                 onCheckDevice={() => setDeviceCheck(true)}
                 onAnswer={(text, result) => {
@@ -549,7 +554,7 @@ export default function InterviewRoomPage() {
                 <button
                   type="button"
                   onClick={toggleMic}
-                  disabled={micRequest || sending || transcribing}
+                  disabled={(voice.busy && !recording) || micRequest || sending || transcribing}
                   className={`h-10 px-4 rounded-md flex items-center justify-center gap-2 text-xs font-medium transition-all duration-150 shrink-0 ${
                     recording
                       ? "bg-danger text-white animate-pulse shadow-md shadow-danger/30"
@@ -583,7 +588,8 @@ export default function InterviewRoomPage() {
                     </div>
                   </div>
                 ) : (
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-[11px] text-slate-400 flex flex-wrap items-center gap-x-3">
+                    <QuestionVoiceControl voice={voice} />
                     Phiên phỏng vấn Voice — chỉ trả lời bằng giọng nói (không nhập text).{" "}
                     <button
                       type="button"

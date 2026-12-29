@@ -141,6 +141,9 @@ export const submitAnswer = (sessionId: string, text: string,
   req<AnswerResult>(`/interview/${sessionId}/answer`,
     { method: "POST", body: JSON.stringify({ text, ...(meta || {}) }) });
 
+export const getQuestionSpeechUrl = (sessionId: string, question: number) =>
+  `${BASE}/interview/${encodeURIComponent(sessionId)}/question/${question}/speech`;
+
 export const getAudioUrl = (audioId: string) =>
   `${BASE}/interview/audio/${encodeURIComponent(audioId)}`;
 

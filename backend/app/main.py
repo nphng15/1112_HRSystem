@@ -2,6 +2,7 @@ import os
 import sys
 import asyncio
 import copy
+import logging
 import tempfile
 from typing import Optional, List, Dict, Any, Literal
 
@@ -9,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query, Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -32,6 +33,7 @@ from backend.app.agents.graph import InterviewEngine
 from backend.app.agents.state import new_state
 from backend.app.agents.llm import LLM
 from backend.app.inference.stt_service import STTService
+from backend.app.inference.tts_service import TTSService, TTSUnavailable
 
 
 # =====================================================================
@@ -101,6 +103,7 @@ _tfidf = TFIDFBaselineMatcher()
 _keyword = KeywordBaselineMatcher()
 _llm = LLM()
 _stt = STTService()
+_tts = TTSService()
 
 
 def _free_gpu():
@@ -899,6 +902,22 @@ async def submit_video(session_id: str, request: Request, question: int,
     finally:
         if not submitted:
             interview_video.cleanup(path)
+
+
+@app.get("/api/v1/interview/{session_id}/question/{number}/speech")
+def read_question(session_id: str, number: int = PathParam(ge=1)):
+    """Câu hỏi thứ `number` của phiên dưới dạng WAV. Không nhận chữ tùy ý từ client."""
+    with dbx.get_conn() as conn:
+        row = conn.execute(
+            "SELECT content FROM transcripts WHERE session_id=? AND speaker='agent'"
+            " ORDER BY turn_index LIMIT 1 OFFSET ?", (session_id, number - 1)).fetchone()
+    if not row:
+        raise HTTPException(404, "question not found")
+    try:
+        return Response(_tts.speak(row["content"]), media_type="audio/wav")
+    except TTSUnavailable as exc:
+        logging.getLogger(__name__).warning("Question voice unavailable: %s", exc)
+        raise HTTPException(503, "Chưa bật giọng đọc câu hỏi.")
 
 
 @app.get("/api/v1/interview/{session_id}/confidence")
