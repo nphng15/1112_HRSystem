@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS interview_sessions (
     status          TEXT NOT NULL DEFAULT 'pending'
                     CHECK (status IN ('pending','active','completed','flagged','aborted')),
     mode            TEXT NOT NULL DEFAULT 'voice'
-                    CHECK (mode IN ('voice','text')),
+                    CHECK (mode IN ('voice','text','video')),
     state_json      TEXT,                            -- InterviewState snapshot (JSON) — resume sau restart (F)
     started_at      TEXT,
     ended_at        TEXT,

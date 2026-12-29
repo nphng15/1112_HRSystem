@@ -1,5 +1,6 @@
 import os
 import json
+import re
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -512,3 +513,36 @@ def ensure_confidence(conn):
     status TEXT NOT NULL CHECK(status IN ('pending','ready','unavailable')),
     score REAL CHECK(score BETWEEN 0 AND 3)
 );""")
+
+
+def ensure_video_mode() -> None:
+    """Let databases created before video interviews store mode='video'.
+
+    SQLite cannot change a CHECK in place, so the table is copied in one transaction
+    following sqlite.org/lang_altertable.html#otheralter. Foreign keys are off so that
+    dropping the old table does not cascade into transcripts and evaluations.
+    """
+    find = "SELECT sql FROM sqlite_master WHERE type='table' AND name='interview_sessions'"
+    conn = sqlite3.connect(os.environ.get("HR_DB_PATH", DB_PATH), isolation_level=None)
+    try:
+        if "'video'" in conn.execute(find).fetchone()[0]:
+            return
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute("BEGIN IMMEDIATE")
+        old = conn.execute(find).fetchone()[0]
+        if "'video'" not in old:  # another request may have finished the upgrade
+            new = re.sub(r"\(\s*'voice'\s*,\s*'text'\s*\)", "('voice','text','video')", old)
+            if new == old:
+                raise RuntimeError("unexpected interview_sessions schema")
+            indexes = [r[0] for r in conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL"
+                " AND tbl_name='interview_sessions'")]
+            conn.execute(new.replace("interview_sessions", "interview_sessions_new", 1))
+            conn.execute("INSERT INTO interview_sessions_new SELECT * FROM interview_sessions")
+            conn.execute("DROP TABLE interview_sessions")
+            conn.execute("ALTER TABLE interview_sessions_new RENAME TO interview_sessions")
+            for sql in indexes:
+                conn.execute(sql)
+        conn.execute("COMMIT")
+    finally:
+        conn.close()  # rolls back an unfinished upgrade

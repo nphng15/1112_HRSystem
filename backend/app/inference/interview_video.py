@@ -73,7 +73,7 @@ def decode(path):
     try:
         probe = subprocess.run(
             ["ffprobe", *source, "-show_entries", "stream=codec_name,width,height", "-of", "json"],
-            check=True, capture_output=True, timeout=10)
+            check=True, capture_output=True, timeout=30)
         streams = json.loads(probe.stdout)["streams"]
         videos = [s for s in streams if s["codec_name"] in ("vp8", "vp9")]
         if (len(streams) != 2 or len(videos) != 1 or
@@ -84,19 +84,20 @@ def decode(path):
         packets = subprocess.run(
             ["ffprobe", *source, "-select_streams", "v:0",
              "-show_entries", "packet=pts_time", "-of", "csv=p=0"],
-            check=True, capture_output=True, timeout=20, text=True).stdout.split()
+            check=True, capture_output=True, timeout=30, text=True).stdout.split()
         if max(float(p.strip(",")) for p in packets if p.strip(",") != "N/A") > 180:
             raise ValueError
         result = subprocess.run([
             "ffmpeg", "-nostdin", "-xerror", "-progress", "pipe:1", "-threads", "2", *source,
             "-map", "0:a:0", "-t", "181", "-ac", "1", "-ar", "16000", "-f", "s16le", str(pcm),
             "-map", "0:v:0", "-t", "181", "-fps_mode", "passthrough", "-f", "null", "-"
-        ], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=45, text=True)
+        ], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=120, text=True)
         stats = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
         if (int(stats["frame"]) < 1 or int(stats["out_time_us"]) > 180_000_000
                 or not 0 < pcm.stat().st_size <= 180 * 32000):
             raise ValueError
-    except (FileNotFoundError, subprocess.TimeoutExpired):
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        log.error("Could not decode an interview video: %s: %s", type(exc).__name__, exc)
         raise HTTPException(503, "Không thể xử lý video trên máy chủ.")
     except (subprocess.CalledProcessError, ValueError, KeyError):
         raise HTTPException(422, "Cần video WebM VP8/VP9 có tiếng Opus, tối đa 3 phút và 1080p.")

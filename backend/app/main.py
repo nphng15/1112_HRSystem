@@ -3,7 +3,7 @@ import sys
 import asyncio
 import copy
 import tempfile
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Literal
 
 from starlette.concurrency import run_in_threadpool
 
@@ -136,7 +136,7 @@ class ScreeningRunIn(BaseModel):
 class InterviewStartIn(BaseModel):
     candidate_id: str
     job_id: str
-    mode: str = "text"               # 'text' | 'voice'
+    mode: Literal["text", "voice", "video"] = "text"
     max_questions: int = Field(default=6, ge=1, le=20)
     seniority: str = "mid"           # C2: entry | mid | senior | lead
 
@@ -647,6 +647,8 @@ def _session_or_404(session_id: str) -> Dict[str, Any]:
 
 @app.post("/api/v1/interview/start", status_code=201)
 def start_interview(body: InterviewStartIn):
+    if body.mode == "video":
+        dbx.ensure_video_mode()
     with dbx.get_conn() as conn:
         job = dbx.get_job(conn, body.job_id)
         if not job:
@@ -784,6 +786,8 @@ async def submit_answer(session_id: str, body: AnswerIn):
     sess = _session_or_404(session_id)
     if sess.get("mode") == "voice":
         raise HTTPException(400, "Phiên phỏng vấn Voice chỉ chấp nhận trả lời bằng giọng nói.")
+    if sess.get("mode") == "video":
+        raise HTTPException(400, "Phiên phỏng vấn Video chỉ chấp nhận trả lời bằng video.")
     async with sess["lock"]:
         return await run_in_threadpool(_process_answer, session_id, sess, body.text, body)
 
@@ -819,6 +823,8 @@ async def submit_audio(
     Lưu cả transcript và voice raw (BLOB) vào SQLite DB rồi chạy pipeline chấm điểm & hỏi tiếp.
     """
     sess = _session_or_404(session_id)
+    if sess.get("mode") == "video":
+        raise HTTPException(400, "Phiên phỏng vấn Video chỉ chấp nhận trả lời bằng video.")
     audio = await file.read()
     if not audio:
         raise HTTPException(400, "empty audio file")
@@ -837,8 +843,6 @@ async def submit_audio(
         result = await run_in_threadpool(
             _process_answer, session_id, sess, final_text, None, audio, mime_type, duration_ms
         )
-    if result.get("done"):
-        confidence_worker.wake()  # chấm các video của những câu trước
     return {
         "text": final_text,
         "audio_id": result.get("audio_id"),
@@ -852,8 +856,8 @@ async def submit_video(session_id: str, request: Request, question: int,
                        language: Optional[str] = None):
     """`question`: số câu hỏi ứng viên đang thấy. Lệch với phiên -> 409, không chấm lại."""
     sess = _session_or_404(session_id)
-    if sess.get("mode") != "voice":
-        raise HTTPException(400, "Video chỉ dùng trong phiên phỏng vấn giọng nói.")
+    if sess.get("mode") != "video":
+        raise HTTPException(400, "Phiên này không dùng chế độ Video.")
     if language not in (None, "en", "vi"):
         raise HTTPException(422, "Ngôn ngữ không hỗ trợ.")
 

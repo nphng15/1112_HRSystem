@@ -15,7 +15,7 @@ from backend.app import db, main
 
 def make_session():
     with db.get_conn() as conn:
-        return db.create_session(conn, db.create_candidate(conn), db.create_job(conn, "j", "d"), "voice")
+        return db.create_session(conn, db.create_candidate(conn), db.create_job(conn, "j", "d"), "video")
 
 
 def clip(seconds=1, audio=True):
@@ -34,7 +34,7 @@ def room(tmp_path, monkeypatch):
         conn.executescript(Path("backend/app/db/schema.sql").read_text())
     sid = make_session()
     monkeypatch.setitem(main._ENGINES, sid, {
-        "lock": asyncio.Lock(), "mode": "voice", "state": {"transcript": [{"speaker": "agent"}]}})
+        "lock": asyncio.Lock(), "mode": "video", "state": {"transcript": [{"speaker": "agent"}]}})
     monkeypatch.setattr(main.STTService, "available", lambda self: True)
     monkeypatch.setattr(main.STTService, "transcribe", lambda *args: "An answer")
     with TestClient(main.app) as client:
@@ -111,7 +111,7 @@ def real_session(monkeypatch, sid):
     state["transcript"] = [{"turn_index": 0, "speaker": "agent", "content": "Tell me about SQL?"}]
     state["question_count"] = 1
     sess = {"engine": InterviewEngine(use_llm=False), "state": state,
-            "lock": asyncio.Lock(), "mode": "voice", "flag_count": 0}
+            "lock": asyncio.Lock(), "mode": "video", "flag_count": 0}
     monkeypatch.setitem(main._ENGINES, sid, sess)
     return sess
 
@@ -236,15 +236,50 @@ def test_videos_are_scored_only_after_the_interview(room, monkeypatch, tmp_path)
     assert ran.read_text() == "xx"
 
 
-def test_ending_with_a_voice_only_answer_scores_earlier_videos(room, monkeypatch):
-    fake_model(monkeypatch, "print(1)")
+def test_each_mode_accepts_only_its_own_answers(room, monkeypatch):
     client, sid = room
-    real_session(monkeypatch, sid)
-    tid, _ = turn(sid, 5)
-    response = client.post(f"/api/v1/interview/{sid}/audio", data={"text": "An answer"},
-                           files={"file": ("a.webm", b"sound", "audio/webm")})
-    assert response.json()["answer_result"]["done"] is True
-    assert wait_result(room, tid) == ("ready", 1)
+    sess = real_session(monkeypatch, sid)
+    typed = {"json": {"text": "An answer"}}
+    spoken = {"data": {"text": "An answer"}, "files": {"file": ("a.webm", b"sound", "audio/webm")}}
+    base = f"/api/v1/interview/{sid}"
+    assert client.post(f"{base}/answer", **typed).status_code == 400
+    assert client.post(f"{base}/audio", **spoken).status_code == 400
+    sess["mode"] = "voice"
+    assert client.post(f"{base}/answer", **typed).status_code == 400
+    assert send(room, clip()).status_code == 400
+    assert candidate_rows(sid) == 0
+    assert client.post(f"{base}/audio", **spoken).status_code == 200
+
+
+def test_video_interview_starts_on_an_older_database(tmp_path, monkeypatch):
+    monkeypatch.setenv("HR_DB_PATH", str(tmp_path / "old.db"))
+    monkeypatch.setenv("HR_VIDEO_TEMP", str(tmp_path / "temp"))
+    monkeypatch.setattr(main, "_llm", main.LLM(provider="rule"))
+    schema = Path("backend/app/db/schema.sql").read_text()
+    old = schema.replace("'voice','text','video'", "'voice','text'")
+    assert old != schema
+    with db.get_conn() as conn:
+        conn.executescript(old)
+        cand, job = db.create_candidate(conn), db.create_job(conn, "j", "d")
+        kept = db.create_session(conn, cand, job, "voice")
+        db.insert_transcript(conn, kept, 0, "agent", "Old question")
+        before = conn.execute("SELECT * FROM interview_sessions").fetchall()
+    with TestClient(main.app) as client:
+        start = lambda mode: client.post("/api/v1/interview/start", json={
+            "candidate_id": cand, "job_id": job, "mode": mode})
+        assert start("phone").status_code == 422
+        for _ in range(2):
+            assert start("video").status_code == 201
+    with db.get_conn() as conn:
+        assert conn.execute("SELECT * FROM interview_sessions WHERE session_id=?",
+                            (kept,)).fetchall() == before
+        assert not conn.execute("PRAGMA foreign_key_check").fetchall()
+        indexes = {r["name"] for r in conn.execute("PRAGMA index_list(interview_sessions)")}
+        assert {"idx_sessions_candidate", "idx_sessions_job"} <= indexes
+        conn.execute("DELETE FROM interview_sessions WHERE session_id=?", (kept,))
+        assert not conn.execute("SELECT * FROM transcripts WHERE session_id=?", (kept,)).fetchall()
+        with pytest.raises(sqlite3.IntegrityError):
+            db.create_session(conn, cand, job, "phone")
 
 
 def test_restart_resumes_waiting_videos(room, monkeypatch):

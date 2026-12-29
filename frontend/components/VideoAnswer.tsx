@@ -9,14 +9,14 @@ type Props = {
   sessionId: string;
   language: string;
   question: number;
-  onBusy: (active: boolean) => void;
+  onCheckDevice: () => void;
   onAnswer: (text: string, result: AnswerResult) => void;
   onStale: () => void;
 };
 
 const limit = 50 * 1024 * 1024;
 
-export default function VideoAnswer({sessionId, language, question, onBusy, onAnswer, onStale}: Props) {
+export default function VideoAnswer({sessionId, language, question, onCheckDevice, onAnswer, onStale}: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
   const [seconds, setSeconds] = useState(0);
@@ -51,11 +51,10 @@ export default function VideoAnswer({sessionId, language, question, onBusy, onAn
     dispose();
     setPhase("idle");
     setError(message);
-    onBusy(false);
   }
 
   useEffect(() => {
-    const leave = () => reset();
+    const leave = () => reset("Camera đã tắt khi bạn rời trang.");
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
@@ -63,14 +62,18 @@ export default function VideoAnswer({sessionId, language, question, onBusy, onAn
     };
   }, []);
 
+  // Mỗi câu hỏi mới tự mở camera. Sau lỗi thì chờ ứng viên bấm, tránh xin quyền liên tục.
+  useEffect(() => {
+    if (phase === "idle" && !error) open();
+  }, [phase, error]);
+
   async function open() {
     const id = ++generation.current;
-    onBusy(true);
     setPhase("request");
     setError("");
     try {
       if (!window.MediaRecorder || !MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")) {
-        reset("Trình duyệt chưa hỗ trợ WebM. Bạn có thể dùng Chrome hoặc chỉ thu âm.");
+        reset("Trình duyệt chưa hỗ trợ ghi WebM. Hãy dùng Chrome hoặc Edge bản mới.");
         return;
       }
       const media = await navigator.mediaDevices.getUserMedia({audio: answerAudio, video: answerVideo});
@@ -87,7 +90,7 @@ export default function VideoAnswer({sessionId, language, question, onBusy, onAn
       if (preview.current) preview.current.srcObject = media;
       setPhase("preview");
     } catch {
-      if (generation.current === id) reset("Không thể bật camera và micro. Kiểm tra quyền hoặc chỉ thu âm.");
+      if (generation.current === id) reset("Không thể bật camera và micro. Kiểm tra quyền truy cập của trình duyệt.");
     }
   }
 
@@ -130,7 +133,7 @@ export default function VideoAnswer({sessionId, language, question, onBusy, onAn
         if (elapsed >= 179.5 || size > limit - 1024 * 1024) release();
       }, 250);
     } catch {
-      reset("Không thể ghi hình. Bạn có thể chỉ thu âm.");
+      reset("Không thể ghi hình. Vui lòng thử lại.");
     }
   }
 
@@ -160,22 +163,27 @@ export default function VideoAnswer({sessionId, language, question, onBusy, onAn
 
   return (
     <section className="space-y-2 text-xs text-slate-300">
-      {phase === "idle" && (
-        <div className="flex flex-wrap items-center gap-3">
-          <button className="btn-primary text-xs" onClick={open}>Bật camera và micro</button>
-          <p className="flex-1 min-w-[200px]">Tùy chọn để thử nghiệm đánh giá độ tự tin. Khi gửi, hệ thống lưu bản chép lời, giữ tạm video đến khi phỏng vấn xong để chấm rồi xóa. Phiên bỏ dở thì video bị xóa sau 24 giờ. Bạn có thể chỉ thu âm.</p>
-        </div>
-      )}
-      <video ref={preview} className={phase === "preview" || phase === "record" ? "h-40 rounded" : "hidden"} muted autoPlay playsInline />
-      {phase === "review" && <video src={url.current} className="h-40 rounded" controls playsInline />}
+      <video ref={preview} className={phase === "preview" || phase === "record" ? "h-48 rounded" : "hidden"} muted autoPlay playsInline />
+      {phase === "review" && <video src={url.current} className="h-48 rounded" controls playsInline />}
       <div className="flex gap-3 items-center flex-wrap" aria-live="polite">
-        {phase === "request" && "Đang xin quyền camera và micro…"}
-        {phase === "preview" && <><span>Xem trước · tối đa 3 phút, 50 MiB</span><button className="btn-primary" onClick={record}>Bắt đầu ghi</button></>}
-        {phase === "record" && <><span className="text-red-300">Đang ghi: {seconds} s / 180 s</span><button className="btn-primary" onClick={release}>Dừng ghi hình</button></>}
-        {phase === "review" && <button className="btn-primary" onClick={send}>Gửi video</button>}
-        {phase === "send" && "Đang gửi và chuyển lời nói thành văn bản…"}
-        {phase !== "idle" && phase !== "send" && <button className="underline" onClick={() => reset()}>Hủy video</button>}
-        {error && <span role="alert" className="text-red-300">{error}</span>}
+        {phase === "idle" && error && <button className="btn-primary text-xs" onClick={open}>Mở lại camera</button>}
+        {phase === "request" && "Đang mở camera và micro…"}
+        {phase === "preview" && <>
+          <button className="btn-primary text-xs" onClick={record}>Bắt đầu ghi hình</button>
+          <span>Câu {question} · tối đa 3 phút</span>
+          <button className="underline" onClick={onCheckDevice}>Thử lại thiết bị</button>
+        </>}
+        {phase === "record" && <>
+          <button className="btn-primary text-xs" onClick={release}>Dừng ghi hình</button>
+          <span className="text-danger-light">● Đang ghi: {seconds} s / 180 s</span>
+        </>}
+        {phase === "review" && <>
+          <button className="btn-primary text-xs" onClick={send}>Gửi câu trả lời</button>
+          <button className="underline" onClick={() => reset()}>Quay lại câu này</button>
+          <span>Xem lại trước khi gửi. Sau khi gửi không sửa được.</span>
+        </>}
+        {phase === "send" && "Đang gửi câu trả lời và soạn câu hỏi tiếp theo…"}
+        {error && <span role="alert" className="text-danger-light">{error}</span>}
       </div>
     </section>
   );

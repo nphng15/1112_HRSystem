@@ -29,7 +29,7 @@ function wav(file, dbfs) {
   fs.writeFileSync(file, b);
 }
 
-async function room(dir, dbfs, run, answered = false) {
+async function room(dir, dbfs, run, { answered = false, mode = "voice" } = {}) {
   const file = path.join(dir, `mic${dbfs}.wav`);
   wav(file, dbfs);
   const browser = await chromium.launch({
@@ -45,7 +45,7 @@ async function room(dir, dbfs, run, answered = false) {
     const sent = [];
     await page.route("**/api/v1/**", route => {
       if (route.request().method() !== "GET") sent.push(route.request().url());
-      return route.fulfill({ json: { session: { mode: "voice", status: "active" }, transcript, evaluations: [], audit: [] } });
+      return route.fulfill({ json: { session: { mode, status: "active" }, transcript, evaluations: [], audit: [] } });
     });
     await page.addInitScript(() => {
       const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -71,31 +71,36 @@ async function room(dir, dbfs, run, answered = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "device-check-"));
   try {
     await room(dir, -26, async ({ page, button, stopped }) => {
-      await button("Thử micro và camera").waitFor();
-      assert.equal(await button("Bấm để nói").count(), 0, "answering starts after the check");
+      await button("Đồng ý và thử camera, micro").waitFor();
       await page.evaluate(() => { window.denyCamera = true; });
-      await button("Thử micro và camera").click();
+      await button("Đồng ý và thử camera, micro").click();
       await page.getByText(/Không mở được camera/).waitFor();
       await page.evaluate(() => { window.denyCamera = false; });
-      await button("Thử micro và camera").click();
+      await button("Đồng ý và thử camera, micro").click();
       await page.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
       await button("Nói thử 5 giây").click();
       await page.getByText(/Âm lượng phù hợp/).waitFor();
       assert.equal(await page.locator("audio").count(), 1, "the candidate can listen back");
       await button("Vào phỏng vấn").click();
+      await button("Bắt đầu ghi hình").waitFor();
+    }, { mode: "video", answered: true });
+    await room(dir, -26, async ({ page, button, stopped }) => {
+      await button("Thử micro").waitFor();
+      assert.equal(await button("Bấm để nói").count(), 0, "answering starts after the check");
+      await button("Thử micro").click();
+      await button("Nói thử 5 giây").click();
+      await page.getByText(/Âm lượng phù hợp/).waitFor();
+      assert.equal(await page.evaluate(() => !!window.asked.at(-1).video), false);
+      assert.equal(await page.evaluate(() => window.asked.at(-1).audio.autoGainControl), false, "must match the video recorder");
+      await button("Vào phỏng vấn").click();
       await button("Bấm để nói").waitFor();
       await stopped();
       await button("Thử lại thiết bị").click();
-      await button("Chỉ thử micro").click();
-      await button("Nói thử 5 giây").waitFor();
-      assert.equal(await page.evaluate(() => !!window.asked.at(-1).video), false);
-      assert.equal(await page.evaluate(() => window.asked.at(-1).audio.autoGainControl), false, "must match the video recorder");
       await button("Bỏ qua").click();
-      await stopped();
       await button("Bấm để nói").waitFor();
     });
     await room(dir, -48, async ({ page, button }) => {
-      await button("Chỉ thử micro").click();
+      await button("Thử micro").click();
       await button("Nói thử 5 giây").click();
       await page.getByText(/Giọng nói quá nhỏ/).waitFor();
       await button("Vẫn vào phỏng vấn").waitFor();
@@ -103,19 +108,19 @@ async function room(dir, dbfs, run, answered = false) {
       await page.getByText(/Giọng nói quá nhỏ/).waitFor();
     });
     await room(dir, -12, async ({ button, page }) => {
-      await button("Chỉ thử micro").click();
+      await button("Thử micro").click();
       await button("Nói thử 5 giây").click();
       await page.getByText(/Giọng nói quá to/).waitFor();
     });
     await room(dir, null, async ({ page, button }) => {
-      await button("Chỉ thử micro").click();
+      await button("Thử micro").click();
       await button("Nói thử 5 giây").click();
       await page.getByText(/Không nghe thấy giọng nói/).waitFor();
     });
     await room(dir, -26, async ({ button }) => {
       await button("Bấm để nói").waitFor();
-      assert.equal(await button("Thử micro và camera").count(), 0, "a resumed interview is not interrupted");
-    }, true);
+      assert.equal(await button("Thử micro").count(), 0, "a resumed interview is not interrupted");
+    }, { answered: true });
     console.log("PASS: camera denial, preview, good, quiet, loud and silent microphones, listen back, recheck, skip, resume");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

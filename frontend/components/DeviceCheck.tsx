@@ -33,9 +33,14 @@ function judge(level: number | null): Verdict {
   return {good: true, text: "Âm lượng phù hợp. Hãy nghe lại, nếu rõ tiếng và không ồn thì vào phỏng vấn."};
 }
 
-export default function DeviceCheck({onDone}: {onDone: () => void}) {
+type Props = {
+  camera: boolean;    // phiên Video: cần cả camera và lời đồng ý ghi hình
+  required: boolean;  // chưa thử lần nào trong phiên Video
+  onDone: () => void;
+};
+
+export default function DeviceCheck({camera, required, onDone}: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
-  const [camera, setCamera] = useState(false);
   const [error, setError] = useState("");
   const [meter, setMeter] = useState(0);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
@@ -75,16 +80,15 @@ export default function DeviceCheck({onDone}: {onDone: () => void}) {
     };
   }, []);
 
-  async function open(video: boolean) {
+  async function open() {
     release();
     const id = generation.current;
     setPhase("request");
-    setCamera(video);
     setError("");
     setVerdict(null);
     setPlayback(undefined);
     try {
-      const media = await navigator.mediaDevices.getUserMedia({audio: answerAudio, video: video && answerVideo});
+      const media = await navigator.mediaDevices.getUserMedia({audio: answerAudio, video: camera && answerVideo});
       if (id !== generation.current) return media.getTracks().forEach(t => t.stop());
       stream.current = media;
       media.getTracks().forEach(t => {
@@ -92,7 +96,7 @@ export default function DeviceCheck({onDone}: {onDone: () => void}) {
           if (id === generation.current) fail("Thiết bị đã ngắt kết nối. Hãy cắm lại rồi thử lại.");
         };
       });
-      if (preview.current) preview.current.srcObject = video ? media : null;
+      if (preview.current) preview.current.srcObject = camera ? media : null;
       const ctx = audio.current = new AudioContext();
       const analyser = ctx.createAnalyser();
       ctx.createMediaStreamSource(media).connect(analyser);
@@ -107,8 +111,8 @@ export default function DeviceCheck({onDone}: {onDone: () => void}) {
       setPhase("ready");
     } catch {
       if (id !== generation.current) return;
-      fail(video
-        ? "Không mở được camera hoặc micro. Kiểm tra quyền truy cập của trình duyệt, hoặc chỉ thử micro."
+      fail(camera
+        ? "Không mở được camera hoặc micro. Kiểm tra quyền truy cập của trình duyệt rồi thử lại."
         : "Không mở được micro. Kiểm tra quyền truy cập của trình duyệt.");
     }
   }
@@ -155,7 +159,14 @@ export default function DeviceCheck({onDone}: {onDone: () => void}) {
     <section className="space-y-3 text-xs text-slate-300">
       <div>
         <h2 className="text-sm font-semibold text-white">Thử thiết bị trước khi trả lời</h2>
-        <p className="mt-1">Đoạn thử chỉ nằm trên máy của bạn, không được gửi đi hay lưu lại.</p>
+        {camera && (
+          <p className="mt-1">
+            Buổi phỏng vấn này ghi hình và ghi tiếng từng câu trả lời để chép lời, chấm nội dung và đánh giá
+            thử nghiệm độ tự tin (không tính vào điểm tuyển dụng). Video bị xóa sau khi chấm xong; nếu bạn bỏ dở,
+            video bị xóa sau 24 giờ. Bản chép lời và kết quả được lưu lại cho nhà tuyển dụng.
+          </p>
+        )}
+        <p className="mt-1">Đoạn thử dưới đây chỉ nằm trên máy của bạn, không được gửi đi hay lưu lại.</p>
       </div>
 
       <video ref={preview} className={live && camera ? "h-40 rounded" : "hidden"} muted autoPlay playsInline />
@@ -182,16 +193,19 @@ export default function DeviceCheck({onDone}: {onDone: () => void}) {
       {error && <p role="alert" className="text-danger-light">{error}</p>}
 
       <div className="flex flex-wrap items-center gap-3" aria-live="polite">
-        {phase === "idle" && <>
-          <button type="button" className="btn-primary text-xs" onClick={() => open(true)}>Thử micro và camera</button>
-          <button type="button" className="btn-ghost text-xs border border-edge" onClick={() => open(false)}>Chỉ thử micro</button>
-        </>}
+        {phase === "idle" && (
+          <button type="button" className="btn-primary text-xs" onClick={open}>
+            {!camera ? "Thử micro" : required ? "Đồng ý và thử camera, micro" : "Thử camera, micro"}
+          </button>
+        )}
         {phase === "request" && "Đang xin quyền truy cập…"}
         {phase === "ready" && <button type="button" className="btn-primary text-xs" onClick={listen}>Nói thử {SECONDS} giây</button>}
         {phase === "result" && verdict?.good && <button type="button" className="btn-primary text-xs" onClick={done}>Vào phỏng vấn</button>}
         {phase === "result" && <button type="button" className={verdict?.good ? "underline" : "btn-primary text-xs"} onClick={listen}>Nói thử lại</button>}
         {phase === "result" && !verdict?.good && <button type="button" className="underline" onClick={done}>Vẫn vào phỏng vấn</button>}
-        {phase !== "result" && <button type="button" className="underline" onClick={done}>Bỏ qua</button>}
+        {phase !== "result" && !required && (
+          <button type="button" className="underline" onClick={done}>{camera ? "Quay lại phỏng vấn" : "Bỏ qua"}</button>
+        )}
       </div>
     </section>
   );

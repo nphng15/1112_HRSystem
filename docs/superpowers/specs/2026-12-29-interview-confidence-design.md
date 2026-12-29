@@ -24,3 +24,5 @@ Người triển khai chọn tên API, thư viện giải mã, cấu trúc bản
 ## Cập nhật 29/12: chấm sau phỏng vấn
 
 Người dùng chọn chấm sau khi phiên kết thúc thay vì ngay sau mỗi câu. Hàng đợi trong RAM được thay bằng trạng thái trong DB cộng video giữ tạm theo transcript_id, nên restart không mất kết quả. Thêm bước thử micro và camera trước câu trả lời đầu tiên. Cách vận hành hiện tại nằm trong docs/confidence.md.
+
+Tiếp theo, người dùng chọn phỏng vấn có đủ camera và micro: thêm `mode='video'`, mỗi câu hỏi một video, bắt buộc và là mặc định. Phần quay video tùy chọn trong phiên Voice được bỏ. Điểm và cảnh báo chỉ hiện trong báo cáo.

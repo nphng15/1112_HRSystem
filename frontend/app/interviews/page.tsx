@@ -208,7 +208,7 @@ function StartModal({
   const [sortedCands, setSortedCands] = useState<Candidate[]>(cands);
   const [loadingCands, setLoadingCands] = useState(false);
   const [candId, setCandId] = useState(cands[0]?.candidate_id || "");
-  const [mode, setMode] = useState<"text" | "voice">("text");
+  const [mode, setMode] = useState<"video" | "voice" | "text">("video");
   const [maxQ, setMaxQ] = useState(6);
   const [seniority, setSeniority] = useState("mid");
   const [busy, setBusy] = useState(false);
@@ -346,8 +346,9 @@ function StartModal({
               value={mode}
               onChange={(e) => setMode(e.target.value as any)}
             >
-              <option value="text">Text (Văn bản)</option>
+              <option value="video">Video (camera + micro)</option>
               <option value="voice">Voice (Giọng nói qua STT)</option>
+              <option value="text">Text (Văn bản)</option>
             </select>
           </div>
 
