@@ -182,16 +182,89 @@ def stub_media(monkeypatch):
     return said
 
 
-def test_candidate_completes_the_interview_through_the_link(app, hr, stub_media):
+CONTACT = {"email": "person@example.org", "phone": "0912 345 678"}
+
+
+def test_contact_required_once_and_private(app, hr):
+    interview = start(hr)
+    sid = interview["session_id"]
+    room = f"{API}/candidate/{interview['link']['token']}"
+    guest = TestClient(app)
+    assert guest.get(room).json()["contact_submitted"] is False
+    for path in ["/question/1/open", "/question/1/start", "/question/1/skip", "/video?question=1"]:
+        assert guest.post(room + path).status_code == 409
+    assert guest.get(room + "/question/1/speech").status_code == 409
+    for bad in [{"phone": "123"}, {"email": "bad@"}, {"email": "fake@cv.local"}, {"full_name": "Other"}]:
+        assert guest.post(room + "/contact", json={**CONTACT, **bad}).status_code == 422
+    assert guest.post(room + "/contact", json=CONTACT).json() == {"ok": True}
+    assert guest.post(room + "/contact", json={**CONTACT, "phone": "0987654321"}).status_code == 409
+    row = hr.get(f"{API}/interviews").json()[0]
+    assert (row["email"], row["phone"], row["full_name"]) == ("person@example.org", "0912345678", "Test Person")
+    assert not row["review_email"] and not row["review_phone"]
+    assert guest.patch(f"{API}/interview/{sid}/contact", json={}).status_code == 401
+    token = hr.post(f"{API}/interview/{sid}/link").json()["token"]
+    assert guest.post(room + "/contact", json=CONTACT).status_code == 404
+    seen = guest.get(f"{API}/candidate/{token}").json()
+    assert seen["contact_submitted"] and not seen["opened"]
+    assert "email" not in seen and "phone" not in seen
+
+
+@pytest.mark.parametrize("old_email", ["old@example.org", "temp_a0123456@cv.local"])
+def test_contact_review(app, hr, old_email):
+    interview = start(hr)
+    sid = interview["session_id"]
+    with db.get_conn() as conn:
+        conn.execute("UPDATE candidates SET email=?, phone='0987654321'", (old_email,))
+    guest = TestClient(app)
+    room = f"{API}/candidate/{interview['link']['token']}"
+    assert guest.post(room + "/contact", json=CONTACT).status_code == 200
+    def row():
+        return hr.get(f"{API}/interviews").json()[0]
+    assert row()["phone"] == "0987654321" and row()["review_phone"]
+    url = f"{API}/interview/{sid}/contact"
+    if old_email.endswith("@cv.local"):
+        assert row()["email"] == CONTACT["email"] and not row()["review_email"]
+    else:
+        assert row()["email"] == old_email and row()["review_email"]
+        decision = {"field": "email", "accept": True, "current": old_email}
+        assert hr.patch(url, json=decision).status_code == 200
+        assert hr.patch(url, json=decision).status_code == 409
+        assert row()["email"] == CONTACT["email"] and not row()["review_email"]
+    assert hr.patch(url, json={"field": "phone", "accept": False, "current": "0987654321"}).status_code == 200
+    assert row()["phone"] == "0987654321" and not row()["review_phone"]
+
+
+def test_contact_duplicate_does_not_merge(app, hr):
+    interview = start(hr)
+    with db.get_conn() as conn:
+        db.create_candidate(conn, "Other", CONTACT["email"].upper())
+    guest = TestClient(app)
+    room = f"{API}/candidate/{interview['link']['token']}"
+    assert guest.post(room + "/contact", json=CONTACT).json() == {"ok": True}
+    row = hr.get(f"{API}/interviews").json()[0]
+    assert row["review_email"] and not row["email"]
+    assert guest.post(room + "/question/1/open").status_code == 200
+    assert hr.patch(f"{API}/interview/{row['session_id']}/contact",
+                    json={"field": "email", "accept": True, "current": ""}).status_code == 409
+    assert len(hr.get(f"{API}/candidates").json()) == 2
+
+
+
+@pytest.mark.parametrize("close_job", [False, True])
+def test_candidate_completes_the_interview_through_the_link(app, hr, stub_media, close_job):
     session = start(hr)
     sid, token = session["session_id"], session["link"]["token"]
     row = hr.get(f"{API}/interviews").json()[0]
     assert row["link_token"] == token and row["link_expires_at"]
+    if close_job:
+        url = f"{API}/jobs/{row['job_id']}/status"
+        assert hr.patch(url, json={"status": "closed"}).status_code == 200
 
     guest, room = TestClient(app), f"{API}/candidate/{token}"
     seen = guest.get(room).json()
-    assert seen == {"full_name": "Test Person", "job_title": "Data Engineer",
+    assert seen == {"full_name": "Test Person", "job_title": "Data Engineer", "contact_submitted": False,
                     "question": 1, "opened": False, "transcript": []}
+    assert guest.post(room + "/contact", json=CONTACT).status_code == 200
     assert guest.post(f"{room}/question/1/open").json()["content"] == session["first_question"]
     # Link không mở được gì của HR, kể cả khi biết mã phiên.
     for path in (f"/evaluations/{sid}", f"/interview/{sid}/transcript", f"/fusion/{sid}", "/candidates"):
@@ -212,6 +285,7 @@ def test_candidate_completes_the_interview_through_the_link(app, hr, stub_media)
     assert guest.get(f"{room}/question/1/speech").status_code == 410
     assert hr.get(f"{API}/fusion/{sid}").json()["fusion"]["s_interview"] > 0
     assert hr.get(f"{API}/interviews").json()[0]["link_token"] is None
+    assert hr.get(f"{API}/interviews").json()[0]["phone"] == "0912345678"
     assert hr.post(f"{API}/interview/{sid}/link").status_code == 409
 
 

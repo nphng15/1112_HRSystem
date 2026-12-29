@@ -43,7 +43,10 @@ export default function StatusPage() {
         : <Notice error={!s.ok}>{s.ok ? "Các dịch vụ chính đang chạy." : "Một số dịch vụ không hoạt động."}</Notice>}
 
       <section className="card">
-        <h2 className="border-b border-edge px-5 py-4 text-base font-semibold text-strong">Dịch vụ</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-edge px-5 py-4">
+          <h2 className="text-base font-semibold text-strong">Dịch vụ</h2>
+          <p className="text-slate-300">Phiên phỏng vấn trong RAM: <strong className="tabular-nums">{s.sessions_ram}</strong></p>
+        </div>
         <ul className="divide-y divide-edge">
           {s.services.map((sv: any) => (
             <li key={sv.name} className="flex flex-wrap items-center gap-x-5 gap-y-1 px-5 py-3.5">

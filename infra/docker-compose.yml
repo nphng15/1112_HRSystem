@@ -46,7 +46,7 @@ services:
       HR_LLM_API_KEY: ${HR_LLM_API_KEY:-}
       OLLAMA_HOST: ${HR_OLLAMA_URL:-http://ollama:11434}
       HR_WHISPER_MODEL: ${HR_WHISPER_MODEL:-base}
-      HR_RANKER: ${HR_RANKER:-greedy}
+      HR_RANKER: ${HR_RANKER:-confit-v2}
       NEURAL_CE_PATH: /checkpoints/ce_doan_seed13
       FSEGNN_PJF_MODEL_PATH: /checkpoints/fsegnn_pjf.pt
     extra_hosts:

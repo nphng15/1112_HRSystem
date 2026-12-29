@@ -94,6 +94,7 @@ export default function TestPage() {
   const [params, setParams] = useState("{}");
   const [out, setOut] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<{label: string; ok: boolean; time: string}[]>([]);
 
   useEffect(() => {
     listTestModules()
@@ -142,12 +143,16 @@ export default function TestPage() {
       /* ignore parse error */
     }
 
+    let ok = false;
     try {
       const r = await runTest(sel, input, p);
+      ok = r.ok;
       setOut(r);
     } catch (e: any) {
       setOut({ ok: false, note: e.message });
     } finally {
+      const entry = { label: d.label, ok, time: new Date().toLocaleTimeString("vi-VN") };
+      setHistory(prev => [entry, ...prev].slice(0, 8));
       setBusy(false);
     }
   }
@@ -185,6 +190,22 @@ export default function TestPage() {
             <section className="card space-y-3 p-6">
               <Notice error={!out.ok}>{out.ok ? "Chạy xong." : "Bước này báo lỗi."} {out.note}</Notice>
               <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-panelLight p-4 font-mono text-xs">{JSON.stringify(out.output ?? out, null, 2)}</pre>
+            </section>
+          )}
+          {history.length > 0 && (
+            <section className="card p-5">
+              <h2 className="mb-2 font-semibold text-strong">Lịch sử chạy thử</h2>
+              <ol aria-label="Lịch sử chạy thử" className="divide-y divide-edge">
+                {history.map((entry, i) => (
+                  <li key={i} className="flex flex-wrap items-center gap-2 py-2 text-xs">
+                    <span className="tabular-nums text-slate-400">{entry.time}</span>
+                    <span className="flex-1">{entry.label}</span>
+                    <span className={entry.ok ? "badge bg-teal-muted text-teal-light" : "badge bg-danger-muted text-danger-light"}>
+                      {entry.ok ? "Thành công" : "Lỗi"}
+                    </span>
+                  </li>
+                ))}
+              </ol>
             </section>
           )}
         </div>

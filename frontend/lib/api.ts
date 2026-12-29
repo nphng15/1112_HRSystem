@@ -59,6 +59,8 @@ export const getHealth = () => call("/health", { cache: "no-store" })
 export const listJobs = (status?: string) =>
   req<Job[]>(`/jobs${status ? `?status=${status}` : ""}`);
 export const getJob = (id: string) => req<Job>(`/jobs/${id}`);
+export const setJobStatus = (id: string, status: "open" | "closed") =>
+  req<Job>(`/jobs/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
 export const createJob = (body: Partial<Job>) =>
   req<Job>(`/jobs`, { method: "POST", body: JSON.stringify(body) });
 
@@ -350,6 +352,14 @@ export const getConfidence = (session: string) =>
 
 // ---- Phòng của ứng viên ----
 export const getCandidateRoom = (token: string) => req<CandidateRoom>(candidatePath(token));
+export const submitContact = (token: string, email: string, phone: string) =>
+  req<{ok: boolean}>(`${candidatePath(token)}/contact`, {
+    method: "POST", body: JSON.stringify({email, phone}),
+  });
+export const reviewContact = (id: string, field: "email" | "phone", accept: boolean, current: string) =>
+  req<{ok: boolean}>(`/interview/${id}/contact`, {
+    method: "PATCH", body: JSON.stringify({field, accept, current}),
+  });
 
 export const openQuestion = (token: string, question: number) =>
   req<{content: string; expired: boolean}>(`${candidatePath(token)}/question/${question}/open`, {method: "POST"});

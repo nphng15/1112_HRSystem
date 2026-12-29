@@ -46,7 +46,7 @@ async function room(dir, dbfs, run, { answered = false, mode = "voice" } = {}) {
     await page.route("**/health", route => route.fulfill({ json: { ok: true } }));
     await page.route("**/api/v1/**", route => {
       if (route.request().method() !== "GET") sent.push(route.request().url());
-      return route.fulfill({ json: { session: { mode, status: "active" }, question: 1, opened: false, transcript, evaluations: [], audit: [] } });
+      return route.fulfill({ json: { contact_submitted: true, session: { mode, status: "active" }, question: 1, opened: false, transcript, evaluations: [], audit: [] } });
     });
     await page.addInitScript(() => {
       const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);

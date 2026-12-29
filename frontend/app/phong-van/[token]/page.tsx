@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { getCandidateRoom } from "@/lib/api";
 import type { CandidateRoom } from "@/lib/types";
 import DeviceCheck from "@/components/DeviceCheck";
+import ContactForm from "@/components/ContactForm";
 import VideoAnswer from "@/components/VideoAnswer";
 
 /** Phòng phỏng vấn mở bằng link riêng. Máy chủ không gửi điểm hay cảnh báo tới trang này. */
@@ -36,27 +37,31 @@ export default function CandidateRoomPage() {
     );
   }
 
+  if (!room.contact_submitted) {
+    return <ContactForm room={room} token={token} onSaved={() => setRoom({...room, contact_submitted: true})} />;
+  }
+
   return (
     <div className="flex h-full flex-col">
-      <header className="border-b border-edge bg-panel"><div className="mx-auto max-w-3xl px-4 py-4 sm:px-6">
-        <h1 className="text-xl font-semibold text-strong">Phỏng vấn: {room.job_title}</h1>
+      <header className="border-b border-edge bg-panel"><div className="mx-auto max-w-4xl px-4 py-4 sm:px-6">
+        <h1 className="text-base sm:text-xl font-semibold text-strong">Phỏng vấn: {room.job_title}</h1>
         <p className="text-sm text-slate-400 mt-1">
           {room.full_name && `${room.full_name} · `}Tiếng Anh · 2 phút mỗi câu. Nếu mất kết nối, mở lại liên kết phỏng vấn để tiếp tục.
         </p>
       </div></header>
 
-      <div className="flex-1 overflow-y-auto"><div className="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
+      <div className="flex-1 overflow-y-auto flex flex-col"><div className="mx-auto mt-auto w-full max-w-4xl space-y-4 p-4 sm:p-6">
         {turns.map((t, i) => (
-          <div key={i} className={`rounded-lg border p-4 text-sm whitespace-pre-wrap ${
-            t.speaker === "agent" ? "border-edge bg-panel text-base text-strong sm:mr-12" : "border-transparent bg-accent-muted text-slate-200 ml-6 sm:ml-12"}`}>
-            <div className="text-xs text-slate-400 mb-1">{t.speaker === "agent" ? "Người phỏng vấn AI" : "Bạn"}</div>
+          <div key={i} className={`rounded-2xl border p-4 whitespace-pre-wrap break-words ${
+            t.speaker === "agent" ? "border-edge border-l-4 border-l-accent bg-panel text-base sm:text-lg leading-relaxed text-strong sm:mr-12" : "border-transparent bg-accent-muted text-slate-200 ml-6 sm:ml-12"}`}>
+            <div className="text-xs font-medium text-accent-light mb-2">{t.speaker === "agent" ? "Người phỏng vấn AI" : "Bạn"}</div>
             {t.content || "(Không có câu trả lời)"}
           </div>
         ))}
         <div ref={bottom} />
       </div></div>
 
-      <div className="max-h-[65%] shrink-0 overflow-y-auto border-t border-edge bg-panel"><div className="mx-auto max-w-3xl p-4 sm:px-6">
+      <div className="max-h-[65%] shrink-0 overflow-y-auto border-t border-edge bg-panel"><div className="mx-auto max-w-4xl p-4 sm:px-6">
         {done ? (
           <p className="p-2 text-sm text-teal-light">
             Phỏng vấn hoàn tất. Cảm ơn bạn đã tham gia.

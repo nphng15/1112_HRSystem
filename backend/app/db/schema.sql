@@ -219,3 +219,11 @@ CREATE TABLE IF NOT EXISTS interview_links (
     token      TEXT NOT NULL UNIQUE,
     expires_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS interview_contacts (
+    session_id TEXT PRIMARY KEY REFERENCES interview_sessions(session_id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    review_email INTEGER NOT NULL DEFAULT 0,
+    review_phone INTEGER NOT NULL DEFAULT 0
+);

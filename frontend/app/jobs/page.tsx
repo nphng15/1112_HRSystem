@@ -1,10 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
 import {
-  listJobs, createJob, uploadResume, runScreening, getScreening, bulkUploadResumes, getRankerConfig, setRankerConfig,
+  listJobs, createJob, setJobStatus, uploadResume, runScreening, getScreening, bulkUploadResumes, getRankerConfig, setRankerConfig,
 } from "@/lib/api";
 import { useUser } from "@/components/AppShell";
-import { Field, Modal, Notice, PageHeader, Spinner, score } from "@/components/ui";
+import { Field, Loading, Modal, Notice, PageHeader, Spinner, score } from "@/components/ui";
 import type { Job, ScreeningResult, RankerConfig } from "@/lib/types";
 
 const percent = (x: number) => `${Math.round(x * 100)}%`;
@@ -12,14 +12,18 @@ const percent = (x: number) => `${Math.round(x * 100)}%`;
 export default function JobsPage() {
   const isAdmin = useUser()?.role === "admin";
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [sel, setSel] = useState<Job | null>(null);
+  const [tab, setTab] = useState<"open" | "closed">("open");
+  const [selectedId, setSelectedId] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [results, setResults] = useState<ScreeningResult[]>([]);
   const [screening, setScreening] = useState(false);
   const [creating, setCreating] = useState(false);
   const [msg, setMsg] = useState("");
   const [isError, setIsError] = useState(false);
   const [rankerCfg, setRankerCfg] = useState<RankerConfig | null>(null);
-  const [activeRanker, setActiveRanker] = useState("greedy");
+  const [activeRanker, setActiveRanker] = useState("confit-v2");
   const [swapping, setSwapping] = useState(false);
   const [topK, setTopK] = useState(10);
   const [visibleCount, setVisibleCount] = useState(10);
@@ -32,18 +36,42 @@ export default function JobsPage() {
 
   useEffect(() => {
     getRankerConfig().then((rc) => { setRankerCfg(rc); setActiveRanker(rc.ranker); }).catch(() => {});
-    listJobs().then((data) => {
-      setJobs(data);
-      if (data.length > 0 && !sel) pick(data[0]);
-    }).catch((e) => say(e.message, true));
+    listJobs().then(setJobs).catch((e) => say(e.message, true)).finally(() => setLoading(false));
   }, []);
 
-  async function pick(j: Job) {
-    setSel(j);
+  const closed = tab === "closed";
+  const filtered = jobs.filter(j => j.status === tab);
+  const sel = filtered.find(j => j.job_id === selectedId) ?? filtered[0];
+  const busy = saving || screening || swapping;
+
+  useEffect(() => {
+    let active = true;
+    setResults([]);
+    setVisibleCount(10);
+    setTopK(10);
+    if (sel) {
+      getScreening(sel.job_id)
+        .then(r => { if (active) setResults(r.results || []); })
+        .catch(e => { if (active) say(e.message, true); });
+    }
+    return () => { active = false; };
+  }, [sel]);
+
+  async function changeStatus() {
+    if (!sel || busy) return;
+    setConfirming(false);
+    setSaving(true);
     try {
-      setResults((await getScreening(j.job_id)).results || []);
-    } catch {
-      setResults([]);
+      const next = closed ? "open" : "closed";
+      const updated = await setJobStatus(sel.job_id, next);
+      setJobs(prev => prev.map(j => j.job_id === updated.job_id ? updated : j));
+      setTab(next);
+      setSelectedId(updated.job_id);
+      say(closed ? `Đã mở lại vị trí ${updated.title}.` : `Đã đóng tuyển dụng cho vị trí ${updated.title}.`);
+    } catch (e: any) {
+      say(e.message, true);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -69,7 +97,7 @@ export default function JobsPage() {
   }
 
   async function doScreening(k = topK) {
-    if (!sel) return;
+    if (!sel || closed) return;
     setScreening(true);
     setMsg("");
     try {
@@ -90,41 +118,60 @@ export default function JobsPage() {
     else await doScreening(next);
   }
 
-  const uploaded = (text: string, error?: boolean) => {
-    say(text, error);
-    if (!error && sel) pick(sel);
-  };
-  const rankers = rankerCfg?.rankers.length ? rankerCfg.rankers : [{ id: "greedy", label: "Greedy + SBERT", hint: "", available: true }];
-  const canGrow = visibleCount < results.length || topK < (fullTopK ? 50 : 30);
+  const rankers = rankerCfg?.rankers.length ? rankerCfg.rankers : [{ id: "confit-v2", label: "ConFit v2", hint: "", available: true }];
+  const canGrow = visibleCount < results.length || (!closed && topK < (fullTopK ? 50 : 30));
 
   return (
     <div className="page">
       <PageHeader title="Xếp hạng CV">
-        <button type="button" className="btn-primary" onClick={() => setCreating(true)}>Tạo vị trí mới</button>
+        <button type="button" className="btn-primary" disabled={busy || loading} onClick={() => setCreating(true)}>Tạo vị trí mới</button>
       </PageHeader>
 
+      <div className="flex flex-wrap gap-1 border-b border-edge" role="group" aria-label="Trạng thái tuyển dụng">
+        {(["open", "closed"] as const).map(status => (
+          <button key={status} type="button" aria-pressed={tab === status} disabled={busy || loading}
+            onClick={() => { setTab(status); setSelectedId(""); setMsg(""); }}
+            className={`flex items-center gap-2 border-b-2 px-3 py-3 font-medium ${
+              tab === status ? "border-accent text-accent-light" : "border-transparent text-slate-400 hover:text-strong"}`}>
+            {status === "open" ? "Đang tuyển" : "Đã đóng"}
+            <span className="rounded-full bg-panel px-2 text-xs tabular-nums">{jobs.filter(j => j.status === status).length}</span>
+          </button>
+        ))}
+      </div>
+
+      {confirming && sel && (
+        <Modal title="Đóng tuyển dụng?" onClose={() => setConfirming(false)}>
+          <p className="break-words">Vị trí <strong>{sel.title}</strong> sẽ ngừng nhận CV, xếp hạng và tạo phiên phỏng vấn mới.</p>
+          <p>Ứng viên vẫn có thể hoàn thành phiên đã tạo. CV, bảng xếp hạng và báo cáo được giữ lại. Bạn có thể mở lại vị trí trong mục Đã đóng.</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button className="btn-ghost" onClick={() => setConfirming(false)}>Hủy</button>
+            <button className="btn-primary" onClick={changeStatus}>Đóng tuyển dụng</button>
+          </div>
+        </Modal>
+      )}
       {msg && <Notice error={isError} onClose={() => setMsg("")}>{msg}</Notice>}
 
       {creating && (
         <NewJobForm onClose={() => setCreating(false)} onCreated={(j) => {
           setJobs((p) => [j, ...p]);
-          setSel(j);
+          setTab("open");
+          setSelectedId(j.job_id);
           setResults([]);
           setCreating(false);
           say(`Đã tạo vị trí ${j.title}.`);
         }} />
       )}
 
-      {!sel ? (
-        <p className="card p-10 text-center text-slate-400">Chưa có vị trí tuyển dụng nào. Tạo vị trí đầu tiên để thêm CV và xếp hạng.</p>
+      {loading ? <Loading>Đang tải vị trí…</Loading> : !sel ? (
+        <p className="card p-10 text-center text-slate-400">{closed ? "Chưa có vị trí nào đã đóng." : "Chưa có vị trí đang tuyển. Hãy tạo vị trí mới hoặc mở lại vị trí đã đóng."}</p>
       ) : (
-        <div className="grid items-start gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <div className="grid items-start gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
           <nav aria-label="Vị trí tuyển dụng" className="card max-h-72 overflow-y-auto p-2 lg:max-h-[36rem]">
-            <p className="px-3 py-2 text-xs text-slate-400">{jobs.length} vị trí</p>
-            {jobs.map((j) => (
-              <button key={j.job_id} type="button" aria-current={sel.job_id === j.job_id} onClick={() => { setMsg(""); pick(j); }}
+            <p className="px-3 py-2 text-xs text-slate-400">{filtered.length} vị trí</p>
+            {filtered.map((j) => (
+              <button key={j.job_id} type="button" aria-current={sel.job_id === j.job_id} disabled={busy} onClick={() => { setMsg(""); setSelectedId(j.job_id); }}
                 className={`block w-full rounded-md px-3 py-2 text-left ${
-                  sel.job_id === j.job_id ? "bg-accent-muted font-medium text-accent-light" : "hover:bg-panelLight"}`}>
+                  sel.job_id === j.job_id ? "bg-accent-muted font-semibold text-accent-light" : "hover:bg-panelLight"}`}>
                 <span className="block break-words">{j.title}</span>
               </button>
             ))}
@@ -132,19 +179,26 @@ export default function JobsPage() {
 
           <div className="min-w-0 space-y-6">
             <section className="card p-5">
-              <h2 className="break-words text-lg font-semibold text-strong">{sel.title}</h2>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="min-w-0 break-words text-lg font-semibold text-strong">{sel.title}</h2>
+                <button type="button" disabled={busy} className={closed ? "btn-primary" : "btn-ghost"}
+                  onClick={() => closed ? changeStatus() : setConfirming(true)}>
+                  {saving ? "Đang lưu…" : closed ? "Mở lại" : "Đóng tuyển dụng"}
+                </button>
+              </div>
               {sel.required_skills && <p className="mt-1 text-slate-300">Kỹ năng yêu cầu: {sel.required_skills}</p>}
               <p className="mt-1 text-xs text-slate-400">
                 Điểm tổng gồm {percent(sel.alpha_weight)} điểm CV và {percent(sel.beta_weight)} điểm phỏng vấn.
               </p>
-              <AddCv key={sel.job_id} job={sel} onDone={uploaded} />
+              {!closed && <AddCv key={sel.job_id} job={sel} onDone={say} />}
             </section>
 
             <section className="card">
               <div className="space-y-4 border-b border-edge p-5">
                 <h2 className="text-base font-semibold text-strong">Bảng xếp hạng</h2>
+                {!closed && <>
                 <div className="flex flex-wrap items-end gap-3">
-                  <Field label="Model" className="min-w-[12rem] flex-1">
+                  <Field label="Mô hình" className="min-w-[12rem] flex-1">
                     <select aria-label="Chọn mô hình xếp hạng" value={activeRanker} disabled={screening || swapping}
                       onChange={(e) => swapRanker(e.target.value)} className="inp">
                       {rankers.map((rk) => <option key={rk.id} value={rk.id}>{rk.label}{rk.available ? "" : " (chưa có mô hình)"}</option>)}
@@ -161,10 +215,11 @@ export default function JobsPage() {
                   </button>
                 </div>
                 <p className="text-xs text-slate-400">{rankers.find((r) => r.id === activeRanker)?.hint}</p>
+                </>}
               </div>
 
               {results.length === 0 ? (
-                <p className="p-10 text-center text-slate-400">Vị trí này chưa có kết quả. Thêm CV rồi bấm Xếp hạng.</p>
+                <p className="p-10 text-center text-slate-400">{closed ? "Không có kết quả xếp hạng đã lưu." : "Vị trí này chưa có kết quả. Thêm CV rồi bấm Xếp hạng."}</p>
               ) : (
                 <ol className="divide-y divide-edge">
                   {results.slice(0, visibleCount).map((r) => <Row key={r.resume_id} r={r} />)}
@@ -199,7 +254,7 @@ function Row({ r }: { r: ScreeningResult }) {
   const skills = r.matched_skills || [];
   return (
     <li className="grid grid-cols-[2rem_minmax(0,1fr)_auto] gap-x-3 px-5 py-4 sm:grid-cols-[2rem_minmax(0,1fr)_9rem]">
-      <span className="text-base font-semibold tabular-nums text-slate-400">{r.rank}</span>
+      <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-accent-muted font-semibold tabular-nums text-accent-light">{r.rank}</span>
       <div className="min-w-0">
         <p className="break-words font-medium text-strong">{r.full_name || r.original_filename || `CV ${r.resume_id.slice(0, 8)}`}</p>
         {r.email && <p className="break-words text-xs text-slate-400">{r.email}</p>}
@@ -323,7 +378,7 @@ function AddCv({ job, onDone }: { job: Job; onDone: (msg: string, error?: boolea
 
   return (
     <div className="mt-5 grid gap-5 border-t border-edge pt-5 sm:grid-cols-2">
-      <div className="space-y-3">
+      <div className="flex flex-col gap-3">
         <h3 className="font-medium text-strong">Thêm một CV</h3>
         <input className="inp" aria-label="Họ tên ứng viên" placeholder="Họ tên ứng viên" value={name} onChange={(e) => setName(e.target.value)} />
         <input className="inp" aria-label="Email ứng viên" placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -334,8 +389,8 @@ function AddCv({ job, onDone }: { job: Job; onDone: (msg: string, error?: boolea
         <p className="text-slate-400">
           Định dạng hỗ trợ: PDF, DOCX, TXT. Tên, email và số điện thoại trong nội dung CV được che trước khi chấm.
         </p>
-        <FileButton busy={!!busy} multiple label={busy === "many" ? "Đang thêm…" : "Chọn nhiều tệp"} onChange={many} />
         {detail && <p role="status" className="break-words text-xs text-slate-300">{detail}</p>}
+        <FileButton busy={!!busy} multiple label={busy === "many" ? "Đang thêm…" : "Chọn nhiều tệp"} onChange={many} />
       </div>
     </div>
   );
@@ -345,7 +400,7 @@ function FileButton({ busy, label, multiple, onChange }: {
   busy: boolean; label: string; multiple?: boolean; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }) {
   return (
-    <label className={`btn-ghost w-full focus-within:outline focus-within:outline-2 focus-within:outline-accent-light ${busy ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}>
+    <label className={`btn-ghost mt-auto w-full focus-within:outline focus-within:outline-2 focus-within:outline-accent-light ${busy ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}>
       {label}
       <input type="file" className="sr-only" accept={FORMATS} multiple={multiple} onChange={onChange} disabled={busy} />
     </label>

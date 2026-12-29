@@ -1,4 +1,5 @@
 "use client";
+import { Brand } from "@/components/Brand";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -29,8 +30,8 @@ export default function Sidebar() {
     const active = href === "/" ? path === "/" : path.startsWith(href);
     return (
       <Link key={href} href={href} aria-current={active ? "page" : undefined}
-        className={`flex items-center gap-3 rounded-md px-3 py-2 transition-colors ${
-          active ? "bg-white/15 font-medium text-white" : "text-white/75 hover:bg-white/10 hover:text-white"}`}>
+        className={`flex items-center gap-3 rounded-lg px-3 py-3 transition-colors ${
+          active ? "bg-accent font-medium text-white" : "text-white/75 hover:bg-white/10 hover:text-white"}`}>
         <svg aria-hidden="true" width="18" height="18" className="shrink-0" fill="none" viewBox="0 0 24 24"
           stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
         {label}
@@ -39,17 +40,18 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="shrink-0 bg-side text-white md:flex md:w-60 md:flex-col md:overflow-y-auto">
+    <aside className="workspace-nav shrink-0 bg-side text-white md:flex md:w-60 md:flex-col md:overflow-y-auto">
       <div className="flex items-center justify-between px-5 py-3 md:py-6">
-        <Link href="/" className="text-lg font-semibold">HRSystem</Link>
+        <Link href="/" className="flex"><Brand /></Link>
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
           className="rounded-md border border-white/30 px-3 py-1 md:hidden">Menu</button>
       </div>
       <div className={`${open ? "block" : "hidden"} pb-3 md:flex md:flex-1 md:flex-col`}>
         <nav aria-label="Trang chính" className="space-y-1 px-3">
+          <p className="nav-caption">Tuyển dụng</p>
           {NAV.filter((n) => !ADMIN_PAGES.includes(n.href)).map(item)}
           {isAdmin && <>
-            <p className="px-3 pb-1 pt-5 text-xs text-white/60">Quản trị</p>
+            <p className="nav-caption pt-6">Quản trị</p>
             {NAV.filter((n) => ADMIN_PAGES.includes(n.href)).map(item)}
           </>}
         </nav>
@@ -82,7 +84,7 @@ function Account() {
     }
   }
 
-  const action = "block text-left text-xs text-white/75 hover:text-white hover:underline";
+  const action = "block py-1 text-left text-xs text-white/75 hover:text-white hover:underline";
   return (
     <div className="space-y-1.5">
       <div className="truncate font-medium" title={user?.username}>

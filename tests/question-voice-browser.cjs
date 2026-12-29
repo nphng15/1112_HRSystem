@@ -41,7 +41,7 @@ function tone() {
         return route.fulfill({ json: { remaining: 120 } });
       }
       if (url.endsWith("/candidate/demo")) {
-        return route.fulfill({ json: { full_name: "", job_title: "", question: 1, opened: false, transcript: [] } });
+        return route.fulfill({ json: { contact_submitted: true, full_name: "", job_title: "", question: 1, opened: false, transcript: [] } });
       }
       return route.fulfill({ json: { session: { mode, status: "active" }, evaluations: [], audit: [],
         transcript: [{ speaker: "agent", transcript_id: "q1", content: "First question?" }] } });

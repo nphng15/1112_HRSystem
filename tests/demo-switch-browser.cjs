@@ -31,7 +31,7 @@ const assert = require("node:assert/strict");
     await role("Ứng viên").click();
     await page.waitForURL("**/phong-van/*");
     await active("Ứng viên");
-    const agree = page.getByRole("button", { name: "Đồng ý và thử camera, micro" });
+    const agree = page.getByRole("button", { name: /Đồng ý và thử camera, micro|^Tiếp tục$/ });
     await agree.waitFor();
     const box = await agree.boundingBox();
     assert.ok(box.y + box.height <= 850, "the bar must not push the controls off the screen");

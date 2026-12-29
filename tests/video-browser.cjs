@@ -65,7 +65,7 @@ let confidence = { transcript_id: "a1", status: "unavailable", score: null };
         json = [confidence];
       } else if (url.endsWith("/candidate/tok")) {
         loads++;
-        json = { full_name: "Test Person", job_title: "Data Engineer", question: asked(), opened,
+        json = { contact_submitted: true, full_name: "Test Person", job_title: "Data Engineer", question: asked(), opened,
           transcript: opened || status === "completed" ? transcript : transcript.slice(0, -1) };
       } else if (url.endsWith("/interview/start")) {
         started = route.request().postDataJSON();

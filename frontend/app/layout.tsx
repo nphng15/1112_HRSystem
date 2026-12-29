@@ -6,7 +6,7 @@ import "./globals.css";
 import AppShell from "@/components/AppShell";
 
 export const metadata: Metadata = {
-  title: "HRSystem",
+  title: "HR System",
   description: "Xếp hạng CV và phỏng vấn video",
 };
 

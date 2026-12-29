@@ -124,12 +124,18 @@ export interface InterviewSession {
   created_at: string;
   // join fields:
   full_name?: string;
-  email?: string;
+  email?: string | null;
+  phone?: string | null;
+  submitted_email?: string | null;
+  submitted_phone?: string | null;
+  review_email?: boolean;
+  review_phone?: boolean;
   job_title?: string;
   s_cv?: number | null;
   s_interview?: number | null;
   alpha?: number | null;
   beta?: number | null;
+  delta_pct?: number | null;
   s_final?: number | null;
   hr_override_score?: number | null;
   is_discrepancy_flag?: boolean;
@@ -209,6 +215,7 @@ export interface InterviewLink {
 }
 
 export interface CandidateRoom {
+  contact_submitted: boolean;
   full_name: string;
   job_title: string;
   question: number; // câu đang chờ; nội dung chỉ có trong transcript khi đã mở

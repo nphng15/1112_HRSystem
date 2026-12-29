@@ -1,4 +1,5 @@
 "use client";
+import { Brand } from "@/components/Brand";
 import { useState } from "react";
 import { login } from "@/lib/api";
 
@@ -25,10 +26,10 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-full flex items-center justify-center p-6">
-      <form onSubmit={submit} className="card w-full max-w-sm space-y-5 p-8">
+    <div className="login-page min-h-full flex items-center justify-center p-4">
+      <form onSubmit={submit} className="card w-full max-w-md space-y-6 p-6 sm:p-10">
         <div>
-          <p className="mb-6 text-lg font-semibold text-accent-light">HRSystem</p>
+          <p className="mb-6 text-lg font-semibold text-accent-light"><Brand /></p>
           <h1 className="text-2xl font-semibold text-strong">Đăng nhập</h1>
           <p className="text-sm text-slate-400 mt-1">Dành cho HR và quản trị viên. Ứng viên sử dụng liên kết phỏng vấn riêng.</p>
         </div>

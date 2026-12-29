@@ -10,7 +10,7 @@ const assert = require("node:assert/strict");
     await page.route("**/health", route => route.fulfill({ json: { ok: true } }));
     await page.route("**/api/v1/**", route => {
       const url = route.request().url();
-      if (url.endsWith("/jobs")) return route.fulfill({ json: [{ job_id: "j1", title: "Data Engineer", alpha_weight: 0.6, beta_weight: 0.4 }] });
+      if (url.endsWith("/jobs")) return route.fulfill({ json: [{ job_id: "j1", title: "Data Engineer", status: "open", alpha_weight: 0.6, beta_weight: 0.4 }] });
       if (url.includes("/resumes/bulk")) return route.fulfill({ json: { uploaded: 1, failed: 0, results: [{ file: "b.txt", ok: true }] } });
       if (url.endsWith("/resumes")) return route.fulfill({ status: 201, json: { candidate_id: "c1", resume_id: "r1234567890" } });
       if (url.includes("/ranker/config")) return route.fulfill({ json: { ranker: "greedy", available: true, rankers: [] } });
@@ -20,7 +20,7 @@ const assert = require("node:assert/strict");
     await page.getByRole("heading", { name: "Data Engineer" }).waitFor();
     const file = name => ({ name, mimeType: "text/plain", buffer: Buffer.from("cv") });
     for (const [input, name, message] of [[0, "a.txt", /Đã thêm CV a\.txt/], [1, "b.txt", /Đã thêm 1\/1 CV/]]) {
-      const refreshed = page.waitForResponse(r => r.url().includes("/screening/"));
+      const refreshed = page.waitForResponse(r => r.url().includes("/resumes"));
       await page.locator("input[type=file]").nth(input).setInputFiles(file(name));
       await refreshed;
       await page.waitForTimeout(500);

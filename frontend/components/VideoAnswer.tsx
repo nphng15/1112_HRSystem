@@ -188,7 +188,7 @@ export default function VideoAnswer({token, question, opened, onCheckDevice, onO
   }
 
   return (
-    <section className="space-y-3 text-sm text-slate-300">
+    <section className={`text-sm text-slate-300 ${live ? "grid items-center gap-3 sm:grid-cols-2" : "space-y-3"}`}>
       {phase === "idle" && !error && (
         <div>
           <p className="text-base font-semibold text-strong">
@@ -200,7 +200,7 @@ export default function VideoAnswer({token, question, opened, onCheckDevice, onO
             : "Sau khi AI đọc xong, hệ thống tự ghi hình và gửi câu trả lời khi hết giờ. Không thể xem lại trước khi gửi."}</p>
         </div>
       )}
-      <video ref={preview} className={live ? "max-h-56 w-full max-w-sm rounded-lg bg-black" : "hidden"} muted autoPlay playsInline />
+      <video ref={preview} className={live ? "mx-auto max-h-[22vh] sm:max-h-56 w-full max-w-sm rounded-2xl bg-black sm:row-span-2" : "hidden"} muted autoPlay playsInline />
       {error && <p role="alert" className="text-danger-light">{error}</p>}
       {phase === "idle" && error && opened && <p>Nếu có sự cố, mỗi câu được ghi lại từ đầu tối đa một lần.</p>}
       <div className="flex gap-3 items-center flex-wrap" aria-live="polite">
@@ -221,7 +221,7 @@ export default function VideoAnswer({token, question, opened, onCheckDevice, onO
       </div>
       {phase === "record" && (
         <p className={left <= 15 ? "text-danger-light" : ""}>
-          <span role="timer" className="tabular-nums">● Đang ghi, còn {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span>
+          <span role="timer" className="inline-block rounded-xl bg-panelLight px-3 py-2 text-base sm:text-lg font-semibold tabular-nums">● Đang ghi, còn {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span>
           {voice.state === "failed" && ". Không thể phát âm thanh. Vui lòng đọc câu hỏi trên màn hình."}
         </p>
       )}

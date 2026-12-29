@@ -9,6 +9,7 @@ import type { Transcript, Evaluation, FusionResult, Explainability, InterviewSes
 import { Field, Loading, Modal, Notice, PageHeader, ScoreMix, flagReason, personName, score } from "@/components/ui";
 
 const ACTIONS: Record<string, string> = {
+  contact_submitted: "Ứng viên gửi thông tin liên hệ", contact_reviewed: "Đối chiếu thông tin liên hệ",
   start_interview: "Tạo phiên", create_link: "Tạo liên kết", revoke_link: "Thu hồi liên kết", anti_cheat: "Đánh dấu cách nhập bất thường",
   run_fusion: "Tính điểm tổng", override_score: "Sửa điểm tổng",
 };
@@ -114,7 +115,7 @@ export default function ReportPage() {
         }} />
       )}
 
-      <section className="card p-6">
+      <section className="card report-score p-6">
           {f ? <>
             <h2 className="text-slate-400">Điểm tổng</h2>
             <p className="mt-1 text-5xl font-semibold tabular-nums text-strong">{score(f.hr_override_score ?? f.s_final)}</p>
@@ -138,20 +139,15 @@ export default function ReportPage() {
       <section className="space-y-4">
         <div>
           <h2 className="text-lg font-semibold text-strong">Câu hỏi và trả lời</h2>
-          {(Object.keys(confidence).length > 0 || signals.size > 0) && (
-            <p className="mt-1 max-w-3xl text-slate-400">
-              Các chỉ số hành vi và độ tự tin chỉ mang tính tham khảo, không ảnh hưởng đến điểm tuyển dụng.
-            </p>
-          )}
         </div>
         {data.transcript.length === 0 && <p className="card p-10 text-center text-slate-400">Ứng viên chưa trả lời câu nào.</p>}
         <ol className="card divide-y divide-edge overflow-hidden">
           {data.transcript.map((t) => t.speaker === "agent" ? (
-            <li key={t.transcript_id} className="bg-panelLight px-6 py-4 font-medium text-strong">
+            <li key={t.transcript_id} className="bg-panelLight border-l-4 border-l-accent px-5 py-4 font-medium text-strong">
               <span className="sr-only">Câu hỏi: </span><span className="whitespace-pre-wrap">{t.content}</span>
             </li>
           ) : (
-            <li key={t.transcript_id} className="grid gap-x-8 gap-y-4 px-6 py-5 lg:grid-cols-[minmax(0,1fr)_17rem]">
+            <li key={t.transcript_id} className="grid gap-x-8 gap-y-4 px-5 py-5 lg:grid-cols-[minmax(0,1fr)_17rem]">
               <div className="space-y-3">
                 <p className="max-w-prose whitespace-pre-wrap break-words leading-relaxed">{t.content || <i className="text-slate-400">
                   {signals.get(t.transcript_id)?.silence_seconds != null ? "Có tiếng nhưng không chép được lời." : "Không có câu trả lời."}
@@ -273,7 +269,7 @@ function TurnScore({ evaluation: e, confidence, flagged, signal }: {
         <div className="border-t border-edge pt-3 text-xs text-slate-300">
           <p>Độ tự tin: {confidenceLabel(confidence)}</p>
           <details className="mt-1">
-            <summary className="link"><span aria-hidden="true">ⓘ </span>Thông tin về độ tự tin</summary>
+            <summary className="link">Thông tin về độ tự tin</summary>
             <p className="mt-2 leading-relaxed">
               Chưa xác minh liệu điểm cao hơn có phản ánh mức độ tự tin cao hơn hay không.
               Câu trả lời dài thường bị chấm thấp hơn.

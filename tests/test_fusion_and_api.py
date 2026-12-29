@@ -150,7 +150,7 @@ def test_screening_topk(client):
     jid = _mk_job(client)
     _mk_resume(client, jid, "Spark SQL ETL pipeline expert 5 years")
     _mk_resume(client, jid, "Chef with 10 yrs cooking, no data experience")
-    r = client.post(f"/api/v1/screening/top-k/{jid}", json={"top_k": 2})
+    r = client.post(f"/api/v1/screening/top-k/{jid}", json={"top_k": 2, "ranker": "greedy"})
     assert r.status_code == 200, r.text
     body = r.json()
     deadline = time.time() + 10
@@ -165,6 +165,36 @@ def test_screening_topk(client):
     r2 = client.get(f"/api/v1/screening/{jid}")
     assert len(r2.json()["results"]) == 2
     assert r2.json()["results"][0]["matched_skills"]
+    assert client.patch(f"/api/v1/jobs/{jid}/status", json={"status": "closed"}).status_code == 200
+    assert client.get(f"/api/v1/screening/{jid}").json() == r2.json()
+
+
+def test_archive_job(client):
+    jid = _mk_job(client)
+    cv = _mk_resume(client, jid)
+    start = {"job_id": jid, "candidate_id": cv["candidate_id"], "max_questions": 2}
+    sid = client.post("/api/v1/interview/start", json=start).json()["session_id"]
+    url = f"/api/v1/jobs/{jid}/status"
+    assert client.patch(url, json={"status": "archived"}).status_code == 422
+    assert client.patch("/api/v1/jobs/missing/status", json={"status": "closed"}).status_code == 404
+    for _ in range(2):
+        assert client.patch(url, json={"status": "closed"}).json()["status"] == "closed"
+    assert client.get("/api/v1/jobs?status=open").json() == []
+    assert client.get("/api/v1/jobs?status=closed").json()[0]["job_id"] == jid
+    for path, key in [("resumes", "file"), ("resumes/bulk", "files")]:
+        response = client.post(f"/api/v1/{path}", data={"job_id": jid},
+                               files={key: ("cv.txt", "SQL developer", "text/plain")})
+        assert response.status_code == 409
+    assert client.post(f"/api/v1/screening/top-k/{jid}", json={"top_k": 2}).status_code == 409
+    assert client.post("/api/v1/interview/start", json=start).status_code == 409
+    assert client.get(f"/api/v1/resumes?job_id={jid}").json()[0]["resume_id"] == cv["resume_id"]
+    assert len(client.get("/api/v1/candidates").json()) == 1
+    assert client.post(f"/api/v1/interview/{sid}/answer", json={"text": "I built SQL pipelines."}).status_code == 200
+    assert client.patch(url, json={"status": "open"}).json()["status"] == "open"
+    assert client.get("/api/v1/interviews").json()[0]["session_id"] == sid
+    assert client.post("/api/v1/interview/start", json=start).status_code == 201
+    _mk_resume(client, jid)
+
 
 
 def test_interview_full_flow_and_fusion(client):
@@ -199,6 +229,9 @@ def test_interview_full_flow_and_fusion(client):
     assert f.status_code == 200, f.text
     body = f.json()
     assert 0.0 <= body["fusion"]["s_final"] <= 1.0
+    sessions = client.get("/api/v1/interviews").json()
+    row = next(s for s in sessions if s["session_id"] == sid)
+    assert row["delta_pct"] == body["fusion"]["delta_pct"]
     assert "explain" in body and "rationale" in body["explain"]
 
     # override

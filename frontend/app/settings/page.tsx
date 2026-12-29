@@ -78,7 +78,7 @@ export default function SettingsPage() {
 
   // Matching / Screening Ranker Hotswap state
   const [rankerCfg, setRankerCfg] = useState<RankerConfig | null>(null);
-  const [ranker, setRanker] = useState("greedy");
+  const [ranker, setRanker] = useState("confit-v2");
   const [neuralPath, setNeuralPath] = useState("");
   const [fsegnnPath, setFsegnnPath] = useState("");
   const [rankerBusy, setRankerBusy] = useState(false);

@@ -34,12 +34,14 @@ def room(tmp_path, monkeypatch):
         conn.executescript(Path("backend/app/db/schema.sql").read_text())
     sid = make_session()
     with db.get_conn() as conn:
-        auth.create_link(conn, sid)
+        token = auth.create_link(conn, sid)["token"]
     monkeypatch.setitem(main._ENGINES, sid, {
         "lock": asyncio.Lock(), "mode": "video", "state": {"transcript": [{"speaker": "agent"}]}})
     monkeypatch.setattr(main.STTService, "available", lambda self: True)
     monkeypatch.setattr(main.STTService, "transcribe", lambda *args: "An answer")
     with TestClient(main.app) as client:
+        assert client.post(f"/api/v1/candidate/{token}/contact",
+                           json={"email": "test@example.org", "phone": "0912345678"}).status_code == 200
         yield client, sid
     assert not list((tmp_path / "temp").glob("turn-*"))
 

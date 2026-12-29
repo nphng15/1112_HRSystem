@@ -79,6 +79,13 @@ def ensure_tables(conn: sqlite3.Connection) -> None:
         session_id TEXT PRIMARY KEY REFERENCES interview_sessions(session_id) ON DELETE CASCADE,
         token      TEXT NOT NULL UNIQUE,
         expires_at TEXT NOT NULL)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS interview_contacts (
+        session_id TEXT PRIMARY KEY REFERENCES interview_sessions(session_id) ON DELETE CASCADE,
+        email TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        review_email INTEGER NOT NULL DEFAULT 0,
+        review_phone INTEGER NOT NULL DEFAULT 0
+    );""")
 
 
 def startup() -> None:
@@ -341,11 +348,14 @@ def create_link(conn: sqlite3.Connection, session_id: str) -> Dict[str, str]:
                              (session_id,)).fetchone())
 
 
-def resolve_link(token: str) -> Dict[str, Any]:
+def resolve_link(token: str, *, conn=None) -> Dict[str, Any]:
     """Phiên của link. 404 nếu sai hoặc đã thu hồi, 410 nếu hết hạn hoặc đã phỏng vấn xong."""
-    with dbx.get_conn() as conn:
-        row = conn.execute(
-            "SELECT s.session_id, s.status, c.full_name, j.title AS job_title,"
+    if conn is None:
+        with dbx.get_conn() as connection:
+            return resolve_link(token, conn=connection)
+    row = conn.execute(
+            "SELECT s.session_id, s.status, c.candidate_id, c.full_name, j.title AS job_title,"
+            " EXISTS(SELECT 1 FROM interview_contacts WHERE session_id=s.session_id) AS contact_submitted,"
             " l.expires_at <= datetime('now') AS expired FROM interview_links l"
             " JOIN interview_sessions s USING (session_id)"
             " JOIN candidates c ON c.candidate_id=s.candidate_id"
@@ -357,3 +367,10 @@ def resolve_link(token: str) -> Dict[str, Any]:
     if row["expired"]:
         raise HTTPException(410, "Liên kết phỏng vấn đã hết hạn. Liên hệ nhà tuyển dụng để nhận liên kết mới.")
     return dict(row)
+
+
+def ready_session(token: str) -> str:
+    link = resolve_link(token)
+    if not link["contact_submitted"]:
+        raise HTTPException(409, "Vui lòng nhập thông tin liên hệ trước khi phỏng vấn.")
+    return link["session_id"]

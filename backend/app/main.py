@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 import pandas as pd
 
-from backend.app import answer_clock, auth
+from backend.app import answer_clock, auth, contact
 from backend.app import db as dbx
 from backend.app.parser.file_parser import extract_text, detect_format
 from backend.app.parser.pii_remover import PIIRemover
@@ -59,6 +59,7 @@ async def lifespan(app):
 app = FastAPI(title="HR System — Smart Recruitment API", version="0.4.0", lifespan=lifespan)
 
 app.include_router(auth.router)
+app.include_router(contact.router)
 app.add_middleware(auth.AccessControl)
 app.add_middleware(
     CORSMiddleware,
@@ -96,8 +97,9 @@ def _resolve_default_fsegnn_path() -> str:
     return "fsegnn_pjf/fsegnn_pjf.pt"
 
 
-_env_ranker = os.environ.get("HR_RANKER", "greedy").strip().lower()
-_ACTIVE_RANKER: str = _env_ranker if _env_ranker in _VALID_RANKERS else "greedy"
+_DEFAULT_RANKER = "confit-v2"
+_env_ranker = os.environ.get("HR_RANKER", "").strip().lower()
+_ACTIVE_RANKER: str = _env_ranker if _env_ranker in _VALID_RANKERS else _DEFAULT_RANKER
 
 _pii = PIIRemover()
 _cleaner = TextCleaner()
@@ -139,7 +141,7 @@ class JobIn(BaseModel):
 class ScreeningRunIn(BaseModel):
     top_k: int = Field(default=10, ge=1, le=100)
     use_baselines: bool = True
-    # "greedy" | "neural" | "fsegnn-pjf" | "confit-v2". None -> HR_RANKER, mặc định "greedy".
+    # None -> HR_RANKER, mặc định "confit-v2".
     ranker: Optional[str] = None
 
 
@@ -197,7 +199,7 @@ def health():
 
 
 class RankerConfigIn(BaseModel):
-    ranker: str = "greedy"                     # greedy | neural | fsegnn-pjf | confit-v2
+    ranker: str = _DEFAULT_RANKER
     neural_ce_path: Optional[str] = None       # thư mục ce_doan_seed13
     fsegnn_model_path: Optional[str] = None    # đường dẫn checkpoint .pt
 
@@ -395,6 +397,38 @@ def get_job(job_id: str):
         return job
 
 
+class JobStatusIn(BaseModel):
+    status: Literal["open", "closed"]
+
+
+@app.patch("/api/v1/jobs/{job_id}/status")
+def set_job_status(job_id: str, body: JobStatusIn):
+    with dbx.get_conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        job = dbx.get_job(conn, job_id)
+        if not job:
+            raise HTTPException(404, "Không tìm thấy vị trí này.")
+        if job["status"] == "draft":
+            raise HTTPException(409, "Vị trí này đang ở dạng nháp.")
+        if job["status"] != body.status:
+            conn.execute("UPDATE jobs SET status=? WHERE job_id=?", (body.status, job_id))
+            dbx.insert_audit(conn, actor=auth.actor(), action="job_status",
+                             payload={"job_id": job_id, "status": body.status})
+        return dbx.get_job(conn, job_id)
+
+
+def _require_open_job(conn, job_id: str, *, writing: bool = False):
+    # Kiểm tra lại ngay trước khi ghi vì JD có thể đã đóng trong lúc AI xử lý.
+    if writing and not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+    job = dbx.get_job(conn, job_id)
+    if not job:
+        raise HTTPException(404, "Không tìm thấy vị trí này.")
+    if job["status"] != "open":
+        raise HTTPException(409, "Vị trí này không còn tuyển dụng. Hãy tải lại trang.")
+    return job
+
+
 @app.post("/api/v1/db/clear")
 def clear_db():
     """Xóa sạch toàn bộ dữ liệu trong SQLite và cache RAM (_ENGINES, _SCREENING_JOBS)."""
@@ -433,6 +467,9 @@ async def upload_resume(
     Trả về resume_id + các tầng text để debug. Nếu job_id != null thì CV được
     gắn vào job đó (else ở pool chung).
     """
+    if job_id:
+        with dbx.get_conn() as conn:
+            _require_open_job(conn, job_id)
     if not file.filename:
         raise HTTPException(400, "Tệp không có tên.")
     suffix = os.path.splitext(file.filename)[1].lower()
@@ -454,6 +491,8 @@ async def upload_resume(
         cleaned = _cleaner.clean_text(anonymized)
 
         with dbx.get_conn() as conn:
+            if job_id:
+                _require_open_job(conn, job_id, writing=True)
             cid = dbx.create_candidate(conn, full_name, email, phone)
             rid = dbx.create_resume(
                 conn, cid,
@@ -503,7 +542,7 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
     try:
         import json as _json
         with dbx.get_conn() as conn:
-            job = dbx.get_job(conn, job_id)
+            job = _require_open_job(conn, job_id)
             resumes = dbx.list_resumes_for_job(conn, job_id=job_id)
             if not resumes:
                 resumes = dbx.list_resumes_for_job(conn, job_id=None)
@@ -591,6 +630,7 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
                         top_k=len(df)):
                     kw_map[r["resume_id"]] = r["keyword_score"]
 
+            _require_open_job(conn, job_id, writing=True)
             for res in top:
                 rid = res["resume_id"]
                 if res["s_cv"] is None:   # không lưu dòng không có điểm: fusion làm float(s_cv_final)
@@ -621,8 +661,7 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
 async def run_screening(job_id: str, body: ScreeningRunIn):
     """B2 — screening chạy nền; trả run_id ngay để poll /screening/run/{id}."""
     with dbx.get_conn() as conn:
-        if not dbx.get_job(conn, job_id):
-            raise HTTPException(404, "Không tìm thấy vị trí này.")
+        _require_open_job(conn, job_id)
     run_id = dbx._new_id()
     _SCREENING_JOBS[run_id] = {"status": "queued", "job_id": job_id}
     asyncio.get_event_loop().run_in_executor(
@@ -682,9 +721,7 @@ def start_interview(body: InterviewStartIn):
     if body.mode == "video":
         dbx.ensure_video_mode()
     with dbx.get_conn() as conn:
-        job = dbx.get_job(conn, body.job_id)
-        if not job:
-            raise HTTPException(404, "Không tìm thấy vị trí này.")
+        job = _require_open_job(conn, body.job_id)
         cand = conn.execute(
             "SELECT * FROM candidates WHERE candidate_id=?",
             (body.candidate_id,)).fetchone()
@@ -715,6 +752,7 @@ def start_interview(body: InterviewStartIn):
     q1 = engine.start(st)
 
     with dbx.get_conn() as conn:
+        _require_open_job(conn, body.job_id, writing=True)
         session_id = st["session_id"] = dbx.create_session(conn, body.candidate_id, body.job_id,
                                                            mode=body.mode)
         dbx.update_session_status(conn, session_id, "active", set_started=True)
@@ -915,7 +953,8 @@ def candidate_room(token: str):
         is_open = answer_clock.is_open(conn, link["session_id"], question)
     if turns and turns[-1]["speaker"] == "agent" and not is_open:
         turns.pop()
-    return {"full_name": link["full_name"], "job_title": link["job_title"], "question": question, "opened": is_open,
+    return {"contact_submitted": bool(link["contact_submitted"]),
+            "full_name": link["full_name"], "job_title": link["job_title"], "question": question, "opened": is_open,
             "transcript": [{"speaker": t["speaker"], "content": t["content"]} for t in turns]}
 
 
@@ -931,7 +970,7 @@ def _current_question(sess: Dict[str, Any], question: int) -> str:
 @app.post("/api/v1/candidate/{token}/question/{number}/open")
 def open_question(token: str, number: int = PathParam(ge=1)):
     """Ứng viên bấm sang câu hỏi: từ lúc này họ mới biết nội dung."""
-    session_id = auth.resolve_link(token)["session_id"]
+    session_id = auth.ready_session(token)
     content = _current_question(_session_or_404(session_id), number)
     with dbx.get_conn() as conn:
         answer_clock.open_question(conn, session_id, number)
@@ -945,7 +984,7 @@ def _require_open(conn, session_id: str, number: int) -> None:
 
 @app.get("/api/v1/candidate/{token}/question/{number}/speech")
 def candidate_question(token: str, number: int = PathParam(ge=1)):
-    session_id = auth.resolve_link(token)["session_id"]
+    session_id = auth.ready_session(token)
     with dbx.get_conn() as conn:
         _require_open(conn, session_id, number)
     return read_question(session_id, number)
@@ -954,7 +993,7 @@ def candidate_question(token: str, number: int = PathParam(ge=1)):
 @app.post("/api/v1/candidate/{token}/question/{number}/start")
 def start_question(token: str, number: int = PathParam(ge=1)):
     """AI đọc xong câu hỏi: đồng hồ chạy. Gọi lại nghĩa là ghi lại, xem `answer_clock`."""
-    session_id = auth.resolve_link(token)["session_id"]
+    session_id = auth.ready_session(token)
     _current_question(_session_or_404(session_id), number)
     with dbx.get_conn() as conn:
         _require_open(conn, session_id, number)
@@ -1003,7 +1042,7 @@ async def _finish_question(session_id: str, sess: Dict[str, Any], question: int,
 @app.post("/api/v1/candidate/{token}/question/{number}/skip")
 async def skip_question(token: str, number: int = PathParam(ge=1), away: int = Query(0, ge=0, le=999)):
     """Hết giờ mà không có video nào, ví dụ đóng trang giữa chừng: ghi nhận là không trả lời."""
-    session_id = (await run_in_threadpool(auth.resolve_link, token))["session_id"]
+    session_id = await run_in_threadpool(auth.ready_session, token)
     sess = _session_or_404(session_id)
     _current_question(sess, number)
 
@@ -1019,7 +1058,7 @@ async def skip_question(token: str, number: int = PathParam(ge=1), away: int = Q
 @app.post("/api/v1/candidate/{token}/video")
 async def submit_video(token: str, request: Request, question: int, away: int = Query(0, ge=0, le=999)):
     """`question`: số câu hỏi ứng viên đang thấy. Lệch với phiên -> 409, không chấm lại."""
-    session_id = (await run_in_threadpool(auth.resolve_link, token))["session_id"]
+    session_id = await run_in_threadpool(auth.ready_session, token)
     sess = _session_or_404(session_id)
     path = interview_video.new_path()
     try:
@@ -1277,6 +1316,8 @@ async def bulk_upload_resumes(
     """R1 — upload nhiều CV 1 lần. Trả per-file kết quả (ok/fail + lý do)."""
     results = []
     with dbx.get_conn() as conn:
+        if job_id:
+            _require_open_job(conn, job_id)
         for f in files:
             try:
                 suffix = os.path.splitext(f.filename or "")[1].lower()
@@ -1302,6 +1343,8 @@ async def bulk_upload_resumes(
                 nm = base_name.rsplit(".", 1)[0][:40]
                 slug = "".join(ch if ch.isalnum() else "_" for ch in nm.lower())[:16].strip("_") or "cv"
                 unique_email = f"{slug}_{dbx._new_id()[:8]}@cv.local"
+                if job_id and not conn.in_transaction:
+                    _require_open_job(conn, job_id, writing=True)
                 cid = dbx.create_candidate(conn, name_prefix + nm,
                                            unique_email, "")
                 rid = dbx.create_resume(conn, cid, base_name,
@@ -1310,6 +1353,8 @@ async def bulk_upload_resumes(
                 results.append({"file": f.filename, "ok": True,
                                 "resume_id": rid, "candidate_id": cid,
                                 "raw_len": len(raw)})
+            except HTTPException:
+                raise
             except Exception as e:
                 results.append({"file": f.filename, "ok": False,
                                 "reason": f"{type(e).__name__}: {e}"})

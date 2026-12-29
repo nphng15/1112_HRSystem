@@ -6,7 +6,7 @@ export function PageHeader({ title, note, children }: { title: string; note?: Re
   return (
     <header className="flex flex-wrap items-center justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold text-strong">{title}</h1>
+        <h1 className="text-2xl sm:text-3xl tracking-tight font-semibold text-strong">{title}</h1>
         {note && <p className="mt-1 max-w-2xl text-slate-400">{note}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
@@ -49,7 +49,7 @@ export function StatusBadge({ session }: { session: Pick<InterviewSession, "stat
     aborted: ["bg-panelLight text-slate-400", "Đã hủy"],
     pending: ["bg-panelLight text-slate-400", "Chưa bắt đầu"],
   } as Record<string, [string, string]>)[session.status] || ["bg-panelLight text-slate-400", session.status];
-  return <span className={`badge ${style}`}>{label}</span>;
+  return <span className={`badge ${style}`}><i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />{label}</span>;
 }
 
 /** Lý do gắn cờ do bộ lọc ghi bằng tiếng Anh; phần sau dấu hai chấm là câu khớp trong lời ứng viên. */

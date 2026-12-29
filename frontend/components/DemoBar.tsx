@@ -32,11 +32,11 @@ export default function DemoBar({ role }: { role?: "admin" | "hr" }) {
 
   return (
     <div role="group" aria-label="Chế độ demo"
-      className="shrink-0 flex flex-wrap items-center justify-center gap-2 border-b border-edge bg-panel px-4 py-1.5 text-xs text-slate-300">
-      <span className="hidden sm:inline">Vai trò demo:</span>
+      className="shrink-0 flex flex-wrap items-center justify-center gap-1 border-b border-edge bg-panel px-1 py-2 text-xs text-slate-300">
+      <span className="mr-3 hidden sm:inline">Vai trò demo:</span>
       {ROLES.map(([id, label]) => (
         <button key={id} disabled={busy} aria-pressed={active === id} onClick={() => active !== id && choose(id)}
-          className={`rounded px-3 py-1 font-medium ${active === id ? "bg-accent text-white" : "hover:bg-panelLight"}`}>
+          className={`rounded-full px-2 sm:px-4 py-1.5 font-medium font-medium ${active === id ? "bg-accent-muted text-accent-light" : "hover:bg-panelLight"}`}>
           {label}
         </button>
       ))}

@@ -49,12 +49,13 @@ const assert = require("node:assert/strict");
     // HR chọn model cho lần xếp hạng của mình mà không đổi model mặc định.
     const make = (path, data) => hr.request.post(`${base}/api/v1${path}`, data);
     const job = (await (await make("/jobs", { data: { title: "Data Engineer", description: "Pipelines", required_skills: "Spark,SQL" } })).json()).job_id;
-    await make("/resumes", { multipart: { job_id: job, full_name: "Test Person",
+    await make("/resumes", { multipart: { job_id: job, full_name: "Test Person", email: "previous@example.org",
       file: { name: "cv.txt", mimeType: "text/plain", buffer: Buffer.from("Spark and SQL engineer") } } });
     await hr.goto(`${base}/jobs`);
-    await hr.getByLabel("Chọn mô hình xếp hạng").selectOption("confit-v2");
     assert.equal(await hr.getByLabel("Chọn mô hình xếp hạng").inputValue(), "confit-v2");
-    assert.equal((await (await hr.request.get(`${base}/api/v1/ranker/config`)).json()).ranker, "greedy");
+    await hr.getByLabel("Chọn mô hình xếp hạng").selectOption("greedy");
+    assert.equal(await hr.getByLabel("Chọn mô hình xếp hạng").inputValue(), "greedy");
+    assert.equal((await (await hr.request.get(`${base}/api/v1/ranker/config`)).json()).ranker, "confit-v2");
 
     // Tạo phiên: link hiện ngay trong danh sách và sao chép được.
     await hr.goto(`${base}/interviews`);
@@ -70,7 +71,21 @@ const assert = require("node:assert/strict");
     const guest = await user();
     await guest.goto(link);
     await guest.getByText("Phỏng vấn: Data Engineer").waitFor();
+    await guest.getByText("Test Person", { exact:true }).waitFor();
+    assert.equal(await guest.getByRole("textbox").count(), 2);
+    assert.equal(await guest.getByRole("button", { name: "Đồng ý và thử camera, micro" }).count(), 0);
+    await guest.getByLabel("Email").fill("candidate@example.org");
+    await guest.getByLabel("Số điện thoại").fill("0912 345 678");
+    await guest.getByRole("button", { name:"Tiếp tục", exact:true }).click();
     await guest.getByRole("button", { name: "Đồng ý và thử camera, micro" }).waitFor();
+    await guest.reload();
+    await guest.getByRole("button", { name: "Đồng ý và thử camera, micro" }).waitFor();
+    assert.equal(await guest.getByRole("textbox").count(), 0);
+    await hr.reload();
+    await hr.getByRole("link", {name:"previous@example.org"}).waitFor();
+    await hr.getByRole("button", {name:"Dùng email mới"}).click();
+    await hr.getByRole("link", {name:"candidate@example.org"}).waitFor();
+    await hr.getByRole("link", {name:"0912345678"}).waitFor();
     assert.equal(await guest.getByRole("link").count(), 0);
     if (process.env.SHOT_DIR) await guest.screenshot({ path: `${process.env.SHOT_DIR}/candidate.png` });
     await guest.goto(`${base}/interviews`);

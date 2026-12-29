@@ -1,9 +1,18 @@
 "use client";
+import { Avatar } from "@/components/Brand";
+import InterviewContact from "@/components/InterviewContact";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { listInterviews, listJobs, listCandidates, startInterview, renewLink, revokeLink } from "@/lib/api";
 import { Field, Loading, Modal, Notice, PageHeader, StatusBadge, personName, score } from "@/components/ui";
 import type { InterviewSession, Job, Candidate } from "@/lib/types";
+
+const rankerNames: Record<string, string> = {
+  greedy: "Greedy + SBERT",
+  neural: "Neural Ranker",
+  "fsegnn-pjf": "FSE-GNN-PJF",
+  "confit-v2": "ConFit v2",
+};
 
 export default function InterviewsPage() {
   const [sessions, setSessions] = useState<InterviewSession[]>([]);
@@ -14,7 +23,7 @@ export default function InterviewsPage() {
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(() =>
-    Promise.all([listInterviews(), listJobs(), listCandidates()])
+    Promise.all([listInterviews(), listJobs("open"), listCandidates()])
       .then(([s, j, c]) => {
         setSessions(s);
         setJobs(j);
@@ -27,21 +36,25 @@ export default function InterviewsPage() {
   return (
     <div className="page">
       <PageHeader title="Phỏng vấn">
-        <button onClick={() => setOpen(true)} className="btn-primary">Tạo phiên phỏng vấn</button>
+        <button disabled={!jobs.length} onClick={() => setOpen(true)} className="btn-primary">Tạo phiên phỏng vấn</button>
       </PageHeader>
 
       {msg && <Notice error onClose={() => setMsg("")}>{msg}</Notice>}
+      {!loading && !msg && !jobs.length && (
+        <Notice>Để tạo phiên phỏng vấn, hãy <Link className="link" href="/jobs">tạo hoặc mở lại một vị trí</Link>.</Notice>
+      )}
 
       {loading ? <Loading>Đang tải các phiên phỏng vấn…</Loading> : sessions.length === 0 ? (
         <p className="card p-10 text-center text-slate-400">
           Chưa có phiên phỏng vấn.
         </p>
       ) : (
-        <ul className="card divide-y divide-edge">
+        <ul className="space-y-4">
           {sessions.map((s) => (
-            <li key={s.session_id} className="space-y-4 p-5">
+            <li key={s.session_id} className="card space-y-4 p-5">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-                <div className="min-w-[12rem] flex-1">
+                <Avatar name={personName(s)} />
+                <div className="min-w-0 basis-44 flex-1">
                   <h2 className="break-words text-base font-semibold text-strong">{personName(s)}</h2>
                   <p className="break-words text-slate-400">{s.job_title}</p>
                 </div>
@@ -51,13 +64,14 @@ export default function InterviewsPage() {
                     Điểm tổng <b className="ml-1 text-base font-semibold tabular-nums text-strong">{score(s.hr_override_score ?? s.s_final)}</b>
                   </p>
                 )}
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Link href={`/interviews/${s.session_id}`} className="btn-ghost">
                     {s.mode === "video" || s.status === "completed" ? "Xem hội thoại" : "Vào phòng phỏng vấn"}
                   </Link>
                   {s.status === "completed" && <Link href={`/interviews/${s.session_id}/report`} className="btn-primary">Báo cáo</Link>}
                 </div>
               </div>
+              <InterviewContact session={s} onChange={load} />
               {s.is_discrepancy_flag && <p className="text-danger-light">Chênh lệch giữa điểm CV và điểm phỏng vấn từ 35% trở lên.</p>}
               {s.mode === "video" && s.status !== "completed" && <CandidateLink session={s} onChange={load} onError={setMsg} />}
             </li>
@@ -189,6 +203,7 @@ function StartModal({ jobs, cands, onClose, onStarted }: {
               <option key={c.candidate_id} value={c.candidate_id}>
                 {c.s_cv_final != null ? `${c.rank ?? i + 1}. ` : ""}{c.full_name || c.email || `Ứng viên ${c.candidate_id.slice(0, 8)}`}
                 {c.s_cv_final != null ? ` (${score(+c.s_cv_final)})` : " (chưa chấm CV)"}
+                {c.s_cv_final != null && c.ranker_name && ` · ${rankerNames[c.ranker_name] ?? c.ranker_name}`}
               </option>
             ))}
           </select>
@@ -199,10 +214,10 @@ function StartModal({ jobs, cands, onClose, onStarted }: {
           </Field>
           <Field label="Cấp bậc">
             <select className="inp" value={seniority} onChange={(e) => setSeniority(e.target.value)}>
-              <option value="entry">Mới đi làm: hỏi nền tảng</option>
-              <option value="mid">Có kinh nghiệm: hỏi dự án đã làm</option>
-              <option value="senior">Senior: hỏi thiết kế hệ thống</option>
-              <option value="lead">Trưởng nhóm: hỏi kiến trúc, chiến lược</option>
+              <option value="entry">Entry</option>
+              <option value="mid">Mid</option>
+              <option value="senior">Senior</option>
+              <option value="lead">Lead</option>
             </select>
           </Field>
         </div>
