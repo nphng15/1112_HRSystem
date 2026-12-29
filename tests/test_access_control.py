@@ -241,3 +241,35 @@ def test_override_records_who_did_it(hr):
     hr.post(f"{API}/fusion/{sid}", json={})
     row = hr.post(f"{API}/fusion/{sid}/override", json={"score": 0.5, "reason": "x", "actor": "admin:admin"}).json()
     assert row["hr_overridden_by"] == "hr:lan"
+
+
+# ---------------------------------------------------------------- chế độ demo
+def test_demo_switch_is_off_by_default(app, hr, monkeypatch):
+    monkeypatch.delenv("HR_DEMO", raising=False)
+    start(hr)
+    guest = TestClient(app)
+    assert guest.get(f"{API}/auth/demo").json() == {"enabled": False}
+    for role in ("admin", "hr", "candidate"):
+        response = guest.post(f"{API}/auth/demo", json={"role": role})
+        assert response.status_code == 404 and "set-cookie" not in response.headers
+
+
+def test_demo_switches_between_three_roles(app, admin, monkeypatch):
+    monkeypatch.setenv("HR_DEMO", "1")
+    page = TestClient(app)
+    switch = lambda role: page.post(f"{API}/auth/demo", json={"role": role})
+    assert switch("admin").status_code == 200 and page.get(f"{API}/users").status_code == 200
+    assert switch("candidate").status_code == 409  # chưa có link: giữ nguyên vai trò cũ
+    assert page.get(f"{API}/auth/me").json()["role"] == "admin"
+    for _ in range(2):  # HR demo chỉ được tạo một lần
+        assert switch("hr").status_code == 200 and page.get(f"{API}/users").status_code == 403
+    users = admin.get(f"{API}/users").json()
+    assert [u["username"] for u in users] == ["admin", "hr-demo"]
+    admin.patch(f"{API}/users/{users[1]['user_id']}", json={"active": False})
+    assert switch("hr").status_code == 200  # tài khoản demo bị khóa vẫn chuyển được
+    start(page)
+    token = start(page)["link"]["token"]
+    old = page.cookies[auth.COOKIE]
+    assert switch("candidate").json() == {"path": f"/phong-van/{token}"}
+    assert page.get(f"{API}/jobs").status_code == 401
+    assert TestClient(app, cookies={auth.COOKIE: old}).get(f"{API}/jobs").status_code == 401

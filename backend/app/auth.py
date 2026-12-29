@@ -29,7 +29,7 @@ SESSION_HOURS = 12
 LINK_DAYS = 7
 MAX_FAILURES, LOCK_SECONDS = 5, 60
 
-PUBLIC = {"/livez", "/api/v1/auth/login"}
+PUBLIC = {"/livez", "/api/v1/auth/login", "/api/v1/auth/demo"}  # auth/demo tự khóa khi không bật HR_DEMO
 CANDIDATE = "/api/v1/candidate/"
 ADMIN = ("/api/v1/users", "/api/v1/db", "/api/v1/llm", "/api/v1/status", "/api/v1/test")
 
@@ -83,6 +83,8 @@ def ensure_tables(conn: sqlite3.Connection) -> None:
 
 def startup() -> None:
     """Tạo bảng còn thiếu và tài khoản admin đầu tiên. Lỗi DB không chặn backend khởi động."""
+    if demo_enabled():
+        log.warning("HR_DEMO=1: ai mở được trang cũng đổi được vai trò, kể cả Admin, không cần mật khẩu.")
     try:
         with dbx.get_conn() as conn:
             ensure_tables(conn)
@@ -196,15 +198,19 @@ def login(body: LoginIn, request: Request, response: Response):
         _failures[name] = [_failures.get(name, [0])[0] + 1, now]
         raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
     _failures.pop(name, None)
+    _sign_in(row, request, response)
+    return {"username": row["username"], "role": row["role"]}
+
+
+def _sign_in(user, request: Request, response: Response) -> None:
     token = secrets.token_urlsafe(32)
     with dbx.get_conn() as conn:
         conn.execute("DELETE FROM user_sessions WHERE expires_at <= datetime('now')")
         conn.execute("INSERT INTO user_sessions VALUES (?,?,datetime('now',?))",
-                     (_digest(token), row["user_id"], f"+{SESSION_HOURS} hours"))
+                     (_digest(token), user["user_id"], f"+{SESSION_HOURS} hours"))
     https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
     response.set_cookie(COOKIE, token, max_age=SESSION_HOURS * 3600, httponly=True,
                         samesite="lax", secure=https)
-    return {"username": row["username"], "role": row["role"]}
 
 
 @router.post("/auth/logout")
@@ -281,6 +287,49 @@ def update_user(user_id: str, body: UserPatch, request: Request):
             logged["password_reset"] = True
         dbx.insert_audit(conn, actor(), "update_user", payload={"username": row["username"], **logged})
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ chế độ demo
+def demo_enabled() -> bool:
+    return os.environ.get("HR_DEMO") == "1"
+
+
+class DemoIn(BaseModel):
+    role: Literal["admin", "hr", "candidate"]
+
+
+@router.get("/auth/demo")
+def demo_status():
+    return {"enabled": demo_enabled()}
+
+
+@router.post("/auth/demo")
+def demo_switch(body: DemoIn, request: Request, response: Response):
+    """Đổi vai trò không cần mật khẩu. Chỉ chạy khi HR_DEMO=1; không bật trên máy có dữ liệu thật."""
+    if not demo_enabled():
+        raise HTTPException(404, "Chế độ demo đang tắt.")
+    with dbx.get_conn() as conn:
+        if body.role == "candidate":
+            row = conn.execute(
+                "SELECT l.token FROM interview_links l JOIN interview_sessions s USING (session_id)"
+                " WHERE s.status<>'completed' AND l.expires_at > datetime('now')"
+                " ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1").fetchone()
+            if not row:
+                raise HTTPException(409, "Chưa có link phỏng vấn nào đang mở. Hãy tạo phiên bằng Admin hoặc HR trước.")
+        else:
+            row = conn.execute("SELECT * FROM users WHERE role=? AND active=1 ORDER BY created_at, rowid LIMIT 1",
+                               (body.role,)).fetchone()
+            if not row:
+                name = f"{body.role}-demo"
+                conn.execute("DELETE FROM users WHERE username=?", (name,))  # bản cũ đã bị khóa hoặc đổi quyền
+                uid = _insert_user(conn, name, secrets.token_urlsafe(16), body.role)
+                row = conn.execute("SELECT * FROM users WHERE user_id=?", (uid,)).fetchone()
+    # Bỏ phiên cũ, để khi xem như ứng viên thì trình duyệt không còn quyền của HR.
+    logout(request, response)
+    if body.role == "candidate":
+        return {"path": f"/phong-van/{row['token']}"}
+    _sign_in(row, request, response)
+    return {"path": None}
 
 
 # ------------------------------------------------------------------ link phỏng vấn

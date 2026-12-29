@@ -37,6 +37,10 @@ DB lưu nguyên mã của link để HR sao chép lại được. Ai đọc đư
 
 Khi DB chưa có tài khoản nào, backend tạo `admin`. Mật khẩu lấy từ biến `HR_ADMIN_PASSWORD`; nếu để trống, backend sinh ngẫu nhiên và ghi một lần vào log. Đăng nhập xong nên đổi mật khẩu.
 
+## Chế độ demo
+
+Chạy backend với `HR_DEMO=1` để hiện thanh đổi vai trò Admin / HR / Ứng viên ở đầu mọi trang. Nút Ứng viên mở link của phiên mới nhất chưa phỏng vấn xong và bỏ đăng nhập HR. Ai mở được trang cũng thành Admin được, nên chỉ bật với dữ liệu mẫu. Mặc định tắt.
+
 ## Ngoài phạm vi
 
 Hệ thống không tự gửi email: HR sao chép link rồi gửi. Ai có link thì vào được phiên, vì hệ thống chưa xác minh người mở link có đúng là ứng viên hay không. Chưa có quên mật khẩu; Admin đặt lại giúp.

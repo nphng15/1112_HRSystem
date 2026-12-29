@@ -38,6 +38,10 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 export const login = (username: string, password: string) =>
   req<User>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) });
 export const logout = () => req("/auth/logout", { method: "POST" });
+export type DemoRole = "admin" | "hr" | "candidate";
+export const getDemo = () => req<{ enabled: boolean }>("/auth/demo");
+export const switchDemoRole = (role: DemoRole) =>
+  req<{ path: string | null }>("/auth/demo", { method: "POST", body: JSON.stringify({ role }) });
 export const getMe = () => req<User>("/auth/me");
 export const changePassword = (current: string, next: string) =>
   req("/auth/password", { method: "POST", body: JSON.stringify({ current, new: next }) });

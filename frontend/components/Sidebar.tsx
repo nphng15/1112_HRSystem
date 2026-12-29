@@ -78,9 +78,10 @@ export default function Sidebar() {
   const path = usePathname();
   const isAdmin = useUser()?.role === "admin";
   const [health, setHealth] = useState<Health | null>(null);
+  const [checking, setChecking] = useState(true);
 
   useEffect(() => {
-    getHealth().then(setHealth).catch(() => setHealth(null));
+    getHealth().then(setHealth).catch(() => setHealth(null)).finally(() => setChecking(false));
   }, []);
 
   const backendUp = health?.ok === true;
@@ -140,11 +141,11 @@ export default function Sidebar() {
           <div className="flex items-center gap-1.5">
             <span
               className={`h-2 w-2 rounded-full ${
-                backendUp ? "bg-teal-light shadow-sm shadow-teal" : "bg-danger"
+                checking ? "bg-slate-400" : backendUp ? "bg-teal-light shadow-sm shadow-teal" : "bg-danger"
               }`}
             />
-            <span className={backendUp ? "text-teal-light font-mono text-[10px]" : "text-danger font-mono text-[10px]"}>
-              {backendUp ? "ACTIVE" : "OFFLINE"}
+            <span className={`font-mono text-[10px] ${checking ? "text-slate-400" : backendUp ? "text-teal-light" : "text-danger"}`}>
+              {checking ? "ĐANG KIỂM TRA" : backendUp ? "ACTIVE" : "OFFLINE"}
             </span>
           </div>
         </div>

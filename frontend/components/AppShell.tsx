@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import DemoBar from "@/components/DemoBar";
 import Sidebar from "@/components/Sidebar";
 import { getMe } from "@/lib/api";
 import type { User } from "@/lib/types";
@@ -25,21 +26,34 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [open, user]);
 
-  if (open) return <main className="flex-1 overflow-y-auto w-full">{children}</main>;
+  if (open) return <Page><main className="flex-1 overflow-y-auto w-full">{children}</main></Page>;
   if (!user) {
     return (
-      <main className="flex-1 flex items-center justify-center text-xs text-slate-400" role="status">
-        {error ? `Không kết nối được máy chủ (${error}). Hãy tải lại trang.` : "Đang kiểm tra đăng nhập…"}
-      </main>
+      <Page>
+        <main className="flex-1 flex items-center justify-center text-xs text-slate-400" role="status">
+          {error ? `Không kết nối được máy chủ (${error}). Hãy tải lại trang.` : "Đang kiểm tra đăng nhập…"}
+        </main>
+      </Page>
     );
   }
   const denied = user.role !== "admin" && ADMIN_PAGES.some((p) => path.startsWith(p));
   return (
     <UserContext.Provider value={user}>
-      <Sidebar />
-      <main className="flex-1 overflow-y-auto w-full">
-        {denied ? <p className="p-8 text-sm text-slate-300">Chỉ Admin được dùng trang này.</p> : children}
-      </main>
+      <Page role={user.role}>
+        <Sidebar />
+        <main className="flex-1 overflow-y-auto w-full">
+          {denied ? <p className="p-8 text-sm text-slate-300">Chỉ Admin được dùng trang này.</p> : children}
+        </main>
+      </Page>
     </UserContext.Provider>
+  );
+}
+
+function Page({ role, children }: { role?: User["role"]; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col w-full h-full">
+      <DemoBar role={role} />
+      <div className="flex flex-1 min-h-0">{children}</div>
+    </div>
   );
 }
