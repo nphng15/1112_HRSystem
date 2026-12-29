@@ -1,78 +1,160 @@
-# DEPLOYMENT — Smart Recruitment Ecosystem
+# Triển khai HR System bằng Docker
 
-## Yêu cầu
-- Docker Desktop ≥ 4.x (Windows/Mac/Linux)
-- 4GB RAM trống (SBERT model ~500MB + faster-whisper ~1GB + Ollama model ~2GB)
-- (Optional) Ollama đã cài host — hoặc dùng profile `llm` trong compose
+## Chạy lần đầu
 
-## Chạy nhanh — Docker Compose
+Cần Docker Engine hoặc Docker Desktop có Compose v2.24 trở lên.
 
 ```bash
 cd infra
-docker compose up --build          # backend :8000 + frontend :3000
+cp .env.example .env        # Windows cmd: copy .env.example .env
+docker compose up -d --build
 ```
 
-- FE: http://localhost:3000
-- API: http://localhost:8000/docs
-- DB SQLite persist trong volume `hr_data`
+Mở http://localhost:3000. API docs ở http://localhost:3000/docs.
 
-### Chạy kèm Ollama SLM trong compose
+Mặc định không chạy LLM: phần phỏng vấn dùng câu hỏi theo luật. Để có LLM, chọn một cấu hình bên dưới.
 
-```bash
-docker compose --profile llm up -d ollama    # container ollama
-docker exec hr-ollama ollama pull qwen2.5:3b # nạp model (1.9GB)
-docker compose up --build
-```
+## Các thành phần
 
-Nếu Ollama chạy trên host (ngoài container): giữ mặc định `OLLAMA_HOST=http://localhost:11434` — backend gọi host qua `host.docker.internal` (đã map sẵn trên Windows/Mac). Trên Linux thêm `extra_hosts: ["host.docker.internal:host-gateway"]` vào service backend.
-
-## Chạy tay (dev, không docker)
-
-```bash
-# 1. deps
-pip install -r requirements.txt
-python scripts/init_db.py
-
-# 2. Ollama (terminal riêng)
-ollama serve
-ollama pull qwen2.5:3b
-
-# 3. backend
-uvicorn backend.app.main:app --port 8000 --reload
-
-# 4. frontend
-cd frontend && npm install && npm run dev
-```
-
-## Biến môi trường
-
-| Biến | Mặc định | Ý nghĩa |
+| Service | Vai trò | Dữ liệu lưu lại |
 |---|---|---|
-| `HR_DB_PATH` | `data/hr_system.db` | đường DB SQLite |
-| `HR_CORS_ORIGINS` | `http://localhost:3000` | CORS origins |
-| `OLLAMA_HOST` | `http://localhost:11434` | Ollama endpoint |
-| `HR_OLLAMA_MODEL` | `qwen2.5:3b` | model SLM |
-| `HR_WHISPER_MODEL` | `base` | faster-whisper size |
-| `HR_EMBED_MODEL` | `all-MiniLM-L6-v2` | SBERT model |
-| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | FE → BE |
+| `gateway` | Caddy, cổng duy nhất mở ra ngoài. `/api` vào backend, còn lại vào frontend | `caddy_data`: chứng chỉ |
+| `backend` | FastAPI, xếp hạng CV, phỏng vấn, Whisper; chạy CPU | `hr_data`: SQLite, `hf_cache`: model |
+| `frontend` | Next.js | không |
+| `ollama`, `ollama-pull` | LLM và bước tải model, chỉ bật khi `COMPOSE_PROFILES=llm` | `ollama_models` |
 
-## Kiểm tra sau deploy
+Chỉ chạy **một** container backend: phiên phỏng vấn đang mở nằm trong RAM và dữ liệu nằm trong SQLite. Khởi động lại backend làm mất phiên đang mở; dữ liệu đã lưu vẫn còn.
 
-```bash
-curl http://localhost:8000/health
-# {"ok":true,"embedder":"sbert","llm":"ollama","stt":"faster-whisper","db":"..."}
+## Cấu hình theo môi trường
+
+Mọi khác biệt nằm trong `infra/.env`. Sửa xong chạy lại `docker compose up -d`.
+
+### Máy đủ mạnh, chạy Ollama trong container
+
+```ini
+COMPOSE_PROFILES=llm
 ```
 
-- `embedder="hashing"` → SBERT chưa tải (offline first-run) — vẫn chạy, điểm thấp hơn.
-- `llm="rule"` → Ollama offline — interviewer/inspector/evaluator fallback rule.
-- `stt="unavailable"` → faster-whisper/model chưa sẵn — voice bị 501, text vẫn dùng được.
+Lần đầu Docker tải image Ollama và model `gemma3:4b` (vài GB). Theo dõi bằng `docker compose logs -f ollama-pull`.
 
-## Troubleshooting
+### Máy cá nhân, dùng Ollama có sẵn
 
-| Lỗi | Nguyên nhân | Fix |
-|---|---|---|
-| backend crash lúc start | `data/` thiếu quyền ghi | `docker volume rm` + rebuild |
-| FE không gọi được API | `NEXT_PUBLIC_API_URL` sai | sửa trong compose → rebuild |
-| Ollama `rule` mãi | model chưa pull | `ollama pull qwen2.5:3b` |
-| STT 501 | faster-whisper thiếu | `pip install faster-whisper` hoặc voice→text fallback |
-| upload docx fail | python-docx thiếu system lib | Dockerfile đã có build-essential |
+```ini
+COMPOSE_PROFILES=
+HR_OLLAMA_URL=http://host.docker.internal:11434
+```
+
+Trên Linux, Ollama mặc định chỉ nghe `127.0.0.1` nên container không gọi được. Chạy Ollama với `OLLAMA_HOST=0.0.0.0` và chặn cổng 11434 từ bên ngoài bằng tường lửa.
+
+### Máy yếu, dùng LLM qua API
+
+```ini
+COMPOSE_PROFILES=
+HR_LLM_PROVIDER=gemini
+HR_LLM_MODEL=<tên model>
+HR_LLM_API_KEY=<khóa>
+```
+
+Với `openai` và `openrouter`, điền thêm `HR_LLM_BASE_URL` (`https://api.openai.com/v1` hoặc `https://openrouter.ai/api/v1`). Khi đó nội dung phỏng vấn được gửi tới nhà cung cấp.
+
+### Máy chủ trong mạng nội bộ
+
+```ini
+BIND_ADDRESS=0.0.0.0
+HTTP_PORT=80
+HTTPS_PORT=443
+SITE_ADDRESS=192.168.1.10
+```
+
+Trình duyệt chỉ cho dùng micro khi trang chạy HTTPS hoặc `localhost`. Với địa chỉ IP, Caddy dùng chứng chỉ nội bộ nên trình duyệt cảnh báo cho tới khi máy khách tin cậy chứng chỉ gốc. Lấy chứng chỉ gốc:
+
+```bash
+docker compose cp gateway:/data/caddy/pki/authorities/local/root.crt .
+```
+
+### Máy chủ có tên miền
+
+Cấu hình như trên, đặt `SITE_ADDRESS=hr.example.com`. Tên miền phải trỏ về máy chủ, cổng 80 và 443 phải mở. Caddy tự xin và gia hạn chứng chỉ.
+
+> API chưa có đăng nhập. Ai vào được trang đều xem được CV và gọi được `POST /api/v1/db/clear` để xóa toàn bộ dữ liệu. Chỉ đưa ra Internet khi đã đặt sau VPN hoặc lớp xác thực.
+
+### Máy chủ có GPU NVIDIA
+
+Cài NVIDIA Container Toolkit, rồi:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+```
+
+File này chỉ cấp GPU cho Ollama. Backend vẫn chạy CPU.
+
+## Bộ xếp hạng dùng checkpoint
+
+Checkpoint không nằm trong Git hay image. `greedy` chạy được ngay; hai bộ còn lại cần chép file vào `infra/checkpoints/`:
+
+```
+infra/checkpoints/fsegnn_pjf.pt        # HR_RANKER=fsegnn-pjf
+infra/checkpoints/ce_doan_seed13/      # HR_RANKER=neural
+```
+
+## Chuyển sang máy khác không cần mã nguồn
+
+Máy đích chỉ cần thư mục `infra/`.
+
+**Qua registry:** đặt `IMAGE_PREFIX` và `IMAGE_TAG` trong `.env`, rồi:
+
+```bash
+docker compose build && docker compose push backend frontend   # máy build
+docker compose pull && docker compose up -d --no-build         # máy đích
+```
+
+**Không có mạng:** SBERT và Whisper đã nằm trong image backend.
+
+```bash
+docker save hrsystem/backend hrsystem/frontend caddy:2-alpine | gzip > hrsystem.tar.gz
+docker load -i hrsystem.tar.gz && docker compose up -d --no-build
+```
+
+Nếu dùng Ollama trong container, lưu thêm image `ollama/ollama` và chép volume `ollama_models`.
+
+Image chỉ chạy trên kiến trúc CPU của máy build. Build trên máy x86 cho máy ARM: `DOCKER_DEFAULT_PLATFORM=linux/arm64 docker compose build`.
+
+## Vận hành
+
+```bash
+docker compose ps                   # trạng thái
+docker compose logs -f backend      # log
+docker compose down                 # dừng, giữ dữ liệu
+docker compose down -v              # dừng và XÓA toàn bộ dữ liệu
+```
+
+Sao lưu cơ sở dữ liệu khi đang chạy:
+
+```bash
+docker compose exec backend python -c "import sqlite3; s=sqlite3.connect('/app/data/hr_system.db'); d=sqlite3.connect('/tmp/backup.db'); s.backup(d); d.close()"
+docker compose cp backend:/tmp/backup.db ./hr_backup.db
+```
+
+`curl http://localhost:3000/health` cho biết backend đang dùng thành phần nào:
+
+| Kết quả | Ý nghĩa |
+|---|---|
+| `"llm":"rule"` | Không gọi được LLM. Kiểm tra `ollama-pull` đã xong hoặc `HR_OLLAMA_URL` |
+| `"embedder":"hashing"` | Không nạp được SBERT, điểm xếp hạng kém chính xác hơn |
+| `"stt":"unavailable"` | Không nạp được Whisper, chỉ trả lời được bằng chữ |
+
+Khi đổi `HR_WHISPER_MODEL`, backend tải model mới vào `hf_cache` ở lần dùng đầu nên cần Internet.
+
+## Cập nhật thư viện Python
+
+`infra/constraints.txt` khóa phiên bản để mọi máy build ra cùng bộ thư viện. Khi sửa `requirements.txt`, làm rỗng file này, build lại rồi xuất lại:
+
+```bash
+docker compose run --rm --no-deps -T backend pip freeze > constraints.new
+```
+
+Bỏ hậu tố `+cpu` ở các dòng torch, rồi thay `constraints.txt` bằng file mới.
+
+## Chạy không dùng Docker
+
+Xem [README.md](README.md).
