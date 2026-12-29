@@ -21,7 +21,14 @@ env/
 data/*.db
 data/processed/
 kaggel datasets/
-infra/
+infra/*
+!infra/constraints.txt
+eval/
+tests/
+slides/
+fsegnn_pjf/
+**/.env*
+**/tsconfig.tsbuildinfo
 docs/
 plans/
 eval/results/

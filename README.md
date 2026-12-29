@@ -106,12 +106,11 @@ Mở trình duyệt:
 
 ```bash
 cd infra
-docker compose up --build          # backend :8000 + frontend :3000
-# (optional) Ollama trong container:
-docker compose --profile llm up -d ollama
-docker exec hr-ollama ollama pull qwen2.5:3b
+cp .env.example .env               # Windows cmd: copy .env.example .env
+docker compose up -d --build       # mở http://localhost:3000
 ```
-Xem chi tiết: [`DEPLOYMENT.md`](DEPLOYMENT.md)
+
+Cấu hình cho máy chủ, HTTPS, GPU, LLM qua API và máy không có mạng: [`DEPLOYMENT.md`](DEPLOYMENT.md)
 
 ---
 
