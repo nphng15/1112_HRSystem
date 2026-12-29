@@ -11,6 +11,12 @@ from backend.app import main as app_main
 client = TestClient(app_main.app)
 
 
+def test_default_confit():
+    assert app_main.RankerConfigIn().ranker == "confit-v2"
+    if not os.environ.get("HR_RANKER"):
+        assert client.get("/api/v1/ranker/config").json()["ranker"] == "confit-v2"
+
+
 def test_get_and_hotswap_ranker_config():
     orig_ranker = app_main._ACTIVE_RANKER
     orig_ce_path = app_main._neural.ce_path

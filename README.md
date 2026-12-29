@@ -2,6 +2,8 @@
 
 Mở được end-to-end trong **3 lệnh** (backend + frontend + ollama).
 
+> **Chạy bằng Docker trên máy mới:** `docker compose -f infra/compose.full.yaml up -d`, rồi mở http://localhost:3000. Yêu cầu và cách lấy mật khẩu: [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ---
 
 ## ⚙️ Yêu cầu trước (chỉ làm 1 lần)
@@ -51,7 +53,9 @@ uvicorn backend.app.main:app --port 8000
 ```
 - API: http://localhost:8000
 - Swagger docs: http://localhost:8000/docs
-- Health: http://localhost:8000/health → `{"ok":true,...}`
+- Health: http://localhost:8000/health → `{"ok":true,...}` (cần đăng nhập)
+
+Lần chạy đầu, backend tạo tài khoản `admin` và in mật khẩu ra terminal một lần (hoặc đặt trước bằng biến `HR_ADMIN_PASSWORD`). Đăng nhập ở http://localhost:3000, tạo tài khoản HR trong trang **Tài khoản**. Ứng viên vào phỏng vấn bằng link riêng, HR sao chép ở trang **Interviews**. Chi tiết: [docs/access-control.md](docs/access-control.md).
 
 ### Terminal 3 — Frontend Next.js
 ```bash
@@ -69,11 +73,11 @@ Mở trình duyệt:
 
 | Chỗ | Đúng khi |
 |---|---|
-| http://localhost:8000/health | `{"ok":true,"embedder":"sbert","llm":"ollama","stt":"faster-whisper"}` |
-| http://localhost:3000 | HR Dashboard hiện, sidebar có **API online** (chấm xanh) |
-| `/jobs` | tạo job + upload CV + nút **Run Screening** chạy ra Top-K |
-| `/interviews` → Start | chọn job + candidate → chat bubble câu hỏi đầu |
-| `/test` | chọn module → **Run Test** ra PASS + JSON |
+| http://localhost:3000/health (sau khi đăng nhập) | `{"ok":true,"embedder":"sbert","llm":"ollama","stt":"faster-whisper"}` |
+| http://localhost:3000 | trang Tổng quan hiện, menu không báo "Máy chủ không phản hồi" |
+| `/jobs` | tạo vị trí, thêm CV, bấm **Xếp hạng** ra bảng điểm |
+| `/interviews` → Tạo phiên phỏng vấn | chọn job + candidate → có link riêng để gửi ứng viên |
+| `/test` | chọn bước → **Chạy thử** báo "Chạy xong" kèm JSON |
 | `/status` | latency từng service + counts DB |
 | `/settings` | đổi LLM provider (ollama/openai/lmstudio/gemini) |
 
@@ -135,4 +139,4 @@ python eval/run_ablation_inspector.py
 
 ---
 
-**Mở xong** → sidebar hiện **API online** → bạn vào `/jobs` tạo job → Bulk Upload CV → Run Screening → `/interviews` Start → chat → Dashboard xem fusion + discrepancy flag.
+**Mở xong** → vào **Xếp hạng CV** tạo vị trí → thêm CV → bấm **Xếp hạng** → vào **Phỏng vấn** tạo phiên, gửi link cho ứng viên → ứng viên trả lời xong thì mở **Báo cáo**.

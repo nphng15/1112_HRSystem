@@ -27,10 +27,10 @@ function speechLevel(samples: Float32Array, rate: number) {
 }
 
 function judge(level: number | null): Verdict {
-  if (level === null) return {good: false, text: "Không nghe thấy giọng nói. Kiểm tra micro có bị tắt tiếng hoặc chọn nhầm thiết bị không."};
+  if (level === null) return {good: false, text: "Không nghe thấy giọng nói. Có thể micro đang tắt tiếng hoặc máy chọn nhầm micro."};
   if (level < QUIET) return {good: false, text: "Giọng nói quá nhỏ. Hãy ngồi gần micro hơn hoặc tăng âm lượng micro trong cài đặt máy."};
   if (level > LOUD) return {good: false, text: "Giọng nói quá to. Hãy ngồi xa micro hơn hoặc giảm âm lượng micro trong cài đặt máy."};
-  return {good: true, text: "Âm lượng phù hợp. Hãy nghe lại, nếu rõ tiếng và không ồn thì vào phỏng vấn."};
+  return {good: true, text: "Âm lượng phù hợp. Nghe lại bản ghi để kiểm tra tạp âm."};
 }
 
 type Props = {
@@ -93,7 +93,7 @@ export default function DeviceCheck({camera, required, onDone}: Props) {
       stream.current = media;
       media.getTracks().forEach(t => {
         t.onended = () => {
-          if (id === generation.current) fail("Thiết bị đã ngắt kết nối. Hãy cắm lại rồi thử lại.");
+          if (id === generation.current) fail("Thiết bị đã ngắt kết nối. Kiểm tra kết nối rồi thử lại.");
         };
       });
       if (preview.current) preview.current.srcObject = camera ? media : null;
@@ -156,30 +156,35 @@ export default function DeviceCheck({camera, required, onDone}: Props) {
 
   const live = phase === "ready" || phase === "listen" || phase === "result";
   return (
-    <section className="space-y-3 text-xs text-slate-300">
+    <section className="space-y-3 text-sm text-slate-300">
       <div>
-        <h2 className="text-sm font-semibold text-white">Thử thiết bị trước khi trả lời</h2>
+        <h2 className="text-base font-semibold text-strong">Thử thiết bị trước khi trả lời</h2>
         {camera && (
           <p className="mt-1">
-            Buổi phỏng vấn này ghi hình và ghi tiếng từng câu trả lời để chép lời, chấm nội dung và đánh giá
-            thử nghiệm độ tự tin (không tính vào điểm tuyển dụng). Video bị xóa sau khi chấm xong; nếu bạn bỏ dở,
-            video bị xóa sau 24 giờ. Bản chép lời và kết quả được lưu lại cho nhà tuyển dụng.
+            Hệ thống ghi hình và thu âm từng câu trả lời để chép lời, chấm nội dung và đánh giá độ tự tin.
+            Đánh giá độ tự tin đang trong giai đoạn thử nghiệm và không ảnh hưởng đến điểm tuyển dụng.
           </p>
         )}
-        <p className="mt-1">Đoạn thử dưới đây chỉ nằm trên máy của bạn, không được gửi đi hay lưu lại.</p>
+        {camera && (
+          <p className="mt-1">
+            Nhà tuyển dụng có thể xem bản chép lời, điểm số, thời gian trước khi bắt đầu nói và số lần rời cửa sổ phỏng vấn
+            khi nghe hoặc trả lời. Hệ thống xóa video sau khi chấm hoặc sau 24 giờ nếu phiên bị bỏ dở.
+          </p>
+        )}
+        <p className="mt-1">Bản ghi thử chỉ lưu tạm trên thiết bị.</p>
       </div>
 
-      <video ref={preview} className={live && camera ? "h-40 rounded" : "hidden"} muted autoPlay playsInline />
+      <video ref={preview} className={live && camera ? "max-h-48 w-full max-w-xs rounded-lg bg-black" : "hidden"} muted autoPlay playsInline />
 
       {live && (
         <div className="space-y-1">
-          <div className="relative h-3 max-w-md rounded bg-ink border border-edge overflow-hidden" aria-hidden="true">
+          <div className="relative h-3 max-w-md rounded-full bg-edge overflow-hidden" aria-hidden="true">
             <div className="h-full bg-teal-light" style={{width: `${meter}%`}} />
           </div>
           <p>
             {phase === "listen"
-              ? `Đang nghe trong ${SECONDS} giây. Hãy đọc to như khi trả lời: “Xin chào, tôi đã sẵn sàng cho buổi phỏng vấn hôm nay.”`
-              : "Thanh trên phải chuyển động khi bạn nói."}
+              ? `Đọc câu sau trong ${SECONDS} giây: "Hello, I am ready for the interview today."`
+              : "Nói thử để kiểm tra tín hiệu micro."}
           </p>
         </div>
       )}
@@ -194,17 +199,17 @@ export default function DeviceCheck({camera, required, onDone}: Props) {
 
       <div className="flex flex-wrap items-center gap-3" aria-live="polite">
         {phase === "idle" && (
-          <button type="button" className="btn-primary text-xs" onClick={open}>
+          <button type="button" className="btn-primary" onClick={open}>
             {!camera ? "Thử micro" : required ? "Đồng ý và thử camera, micro" : "Thử camera, micro"}
           </button>
         )}
         {phase === "request" && "Đang xin quyền truy cập…"}
-        {phase === "ready" && <button type="button" className="btn-primary text-xs" onClick={listen}>Nói thử {SECONDS} giây</button>}
-        {phase === "result" && verdict?.good && <button type="button" className="btn-primary text-xs" onClick={done}>Vào phỏng vấn</button>}
-        {phase === "result" && <button type="button" className={verdict?.good ? "underline" : "btn-primary text-xs"} onClick={listen}>Nói thử lại</button>}
-        {phase === "result" && !verdict?.good && <button type="button" className="underline" onClick={done}>Vẫn vào phỏng vấn</button>}
+        {phase === "ready" && <button type="button" className="btn-primary" onClick={listen}>Nói thử {SECONDS} giây</button>}
+        {phase === "result" && verdict?.good && <button type="button" className="btn-primary" onClick={done}>Vào phỏng vấn</button>}
+        {phase === "result" && <button type="button" className={verdict?.good ? "link" : "btn-primary"} onClick={listen}>Nói thử lại</button>}
+        {phase === "result" && !verdict?.good && <button type="button" className="link" onClick={done}>Vẫn vào phỏng vấn</button>}
         {phase !== "result" && !required && (
-          <button type="button" className="underline" onClick={done}>{camera ? "Quay lại phỏng vấn" : "Bỏ qua"}</button>
+          <button type="button" className="link" onClick={done}>{camera ? "Quay lại phỏng vấn" : "Bỏ qua"}</button>
         )}
       </div>
     </section>

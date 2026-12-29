@@ -95,7 +95,7 @@ class InterviewerAgent:
                 f"OPENING: Ask an engaging first question targeting must-have skill '{target}', grounded in the candidate's CV background.",
             )
 
-        if _is_dont_know(last_ans.get("content", "")):
+        if not last_ans.get("content", "").strip() or _is_dont_know(last_ans["content"]):
             target = _next_uncovered_skill(state)
             state["followup_streak"] = 0
             return (

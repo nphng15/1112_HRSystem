@@ -124,10 +124,23 @@ export interface InterviewSession {
   created_at: string;
   // join fields:
   full_name?: string;
-  email?: string;
+  email?: string | null;
+  phone?: string | null;
+  submitted_email?: string | null;
+  submitted_phone?: string | null;
+  review_email?: boolean;
+  review_phone?: boolean;
   job_title?: string;
-  s_final?: number;
+  s_cv?: number | null;
+  s_interview?: number | null;
+  alpha?: number | null;
+  beta?: number | null;
+  delta_pct?: number | null;
+  s_final?: number | null;
+  hr_override_score?: number | null;
   is_discrepancy_flag?: boolean;
+  link_token?: string | null; // null: chưa có, đã thu hồi, hết hạn hoặc phỏng vấn xong
+  link_expires_at?: string | null;
 }
 
 export interface Explainability {
@@ -187,4 +200,38 @@ export interface AnswerResult {
   done: boolean;
   next_question?: string | null;
   s_interview: number;
+}
+
+export interface User {
+  user_id: string;
+  username: string;
+  role: "admin" | "hr";
+  active?: boolean;
+}
+
+export interface InterviewLink {
+  token: string;
+  expires_at: string; // UTC, "YYYY-MM-DD HH:MM:SS"
+}
+
+export interface CandidateRoom {
+  contact_submitted: boolean;
+  full_name: string;
+  job_title: string;
+  question: number; // câu đang chờ; nội dung chỉ có trong transcript khi đã mở
+  opened: boolean;
+  transcript: Array<{ speaker: "agent" | "candidate"; content: string }>;
+}
+
+export interface CandidateAnswer {
+  text: string;
+  done: boolean;
+}
+
+/** Dấu hiệu để HR tham khảo, không tính điểm. `silence_seconds` null: không nghe thấy tiếng nói. */
+export interface AnswerSignal {
+  transcript_id: string;
+  silence_seconds: number | null;
+  away: number;
+  restarts: number;
 }

@@ -36,5 +36,16 @@ eval/results/
 !README.md
 .git/
 .gitignore
+**/__pycache__/
+**/node_modules/
+**/.next/
+**/models/
+**/*.pt
+**/*.safetensors
+**/*.db*
+**/*.sqlite*
+**/*.webm
+**/*.mp4
+Claude outputs/
 Dockerfile*
 docker-compose*.yml

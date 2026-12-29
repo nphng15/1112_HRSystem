@@ -25,6 +25,8 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
+from backend.app.rag.model_lock import exclusive_load
+
 # ---------------------------------------------------------------- tiền xử lý
 # Sao chép nguyên văn từ research/neural_ranking/notebooks_v2/build_nb01.py. KHÔNG sửa riêng ở đây:
 # đổi cách tiền xử lý so với lúc huấn luyện sẽ làm lệch điểm của mô hình.
@@ -132,6 +134,7 @@ class NeuralRanker:
             self._device = "cuda" if torch.cuda.is_available() else "cpu"
         return self._device
 
+    @exclusive_load
     def _load_bi(self):
         if self._bi is None:
             from sentence_transformers import SentenceTransformer
@@ -139,6 +142,7 @@ class NeuralRanker:
             self._bi.max_seq_length = self.MAX_SEQ
         return self._bi
 
+    @exclusive_load
     def _load_ce(self):
         if self._ce is None:
             if not self.ce_path or not os.path.isdir(self.ce_path):

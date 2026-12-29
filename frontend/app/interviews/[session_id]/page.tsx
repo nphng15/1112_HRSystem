@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
   getTranscript,
@@ -9,11 +9,12 @@ import {
   transcribeAudio,
   getAudioUrl,
   runFusion,
+  staffPath,
 } from "@/lib/api";
 import type { InterviewSession, AnswerResult } from "@/lib/types";
 
+import { Loading, Notice, Spinner, StatusBadge, flagReason, score } from "@/components/ui";
 import DeviceCheck from "@/components/DeviceCheck";
-import VideoAnswer from "@/components/VideoAnswer";
 import QuestionVoiceControl from "@/components/QuestionVoiceControl";
 import { useQuestionVoice } from "@/lib/useQuestionVoice";
 
@@ -28,7 +29,6 @@ interface ChatMsg {
 
 export default function InterviewRoomPage() {
   const { session_id } = useParams<{ session_id: string }>();
-  const router = useRouter();
 
   const [sess, setSess] = useState<InterviewSession | null>(null);
   const [msgs, setMsgs] = useState<ChatMsg[]>([]);
@@ -60,12 +60,12 @@ export default function InterviewRoomPage() {
   } | null>(null);
 
   const isVoiceMode = sess?.mode === "voice";
-  // Phiên Video là màn hình của ứng viên: điểm và cảnh báo chỉ hiện trong báo cáo của HR.
+  // Phiên Video do ứng viên trả lời qua link riêng; HR chỉ xem ở đây.
   const isVideoMode = sess?.mode === "video";
   const [micRequest, setMicRequest] = useState(false);
-  // null: Video luôn thử khi vào phòng, Voice chỉ thử khi chưa có câu trả lời nào
+  // null: chỉ thử khi chưa có câu trả lời nào
   const [deviceCheck, setDeviceCheck] = useState<boolean | null>(null);
-  const checkingDevice = deviceCheck ?? (isVideoMode || !msgs.some((m) => m.speaker === "candidate"));
+  const checkingDevice = deviceCheck ?? !msgs.some((m) => m.speaker === "candidate");
 
   const clearPendingAudio = useCallback(() => {
     setPendingAudio((prev) => {
@@ -176,7 +176,7 @@ export default function InterviewRoomPage() {
   function handleResult(r: AnswerResult & { anti_cheat?: any }) {
     if (r.anti_cheat?.flags?.length) {
       setErr(
-        `Cảnh báo Anti-Cheat: Phát hiện hành vi ${r.anti_cheat.flags.join(", ")} (Tốc độ: ${r.anti_cheat.wpm} wpm)`
+        `Câu trả lời được đánh dấu để HR xem lại: ${r.anti_cheat.flags.map((f: string) => f === "paste" ? "có dán văn bản" : "gõ nhanh bất thường").join(", ")} (${r.anti_cheat.wpm} từ/phút).`
       );
     }
 
@@ -248,7 +248,7 @@ export default function InterviewRoomPage() {
         const mime = rec.mimeType || preferredMime || "audio/webm";
         const blob = new Blob(chunksRef.current, { type: mime });
         if (blob.size === 0) {
-          setErr("Bản ghi âm rỗng — vui lòng nói rõ hơn rồi thử lại.");
+          setErr("Bản ghi trống. Kiểm tra micro rồi ghi lại.");
           return;
         }
 
@@ -266,12 +266,12 @@ export default function InterviewRoomPage() {
           const r = await transcribeAudio(session_id, blob);
           const transcript = (r.text || "").trim();
           if (!transcript) {
-            setErr("Không nhận diện được giọng nói — vui lòng bấm Nói lại.");
+            setErr("Không nhận diện được lời nói. Vui lòng ghi âm lại.");
           } else {
             setInput(transcript);
           }
         } catch (e: any) {
-          setErr(e.message === "STT offline" ? "Dịch vụ STT ngoại tuyến — vui lòng kiểm tra Whisper STT." : e.message);
+          setErr(e.message === "STT offline" ? "Máy chủ chưa bật nhận dạng giọng nói (Whisper)." : e.message);
         }
         setTranscribing(false);
       };
@@ -303,7 +303,7 @@ export default function InterviewRoomPage() {
         /* Optional Waveform */
       }
     } catch {
-      setErr("Không thể truy cập Microphone trên thiết bị của bạn.");
+      setErr("Không mở được micro. Kiểm tra quyền truy cập của trình duyệt.");
     } finally {
       setMicRequest(false);
     }
@@ -311,227 +311,75 @@ export default function InterviewRoomPage() {
 
   const qCount = msgs.filter((m) => m.speaker === "agent").length;
   const voice = useQuestionVoice(
-    session_id, qCount, (isVoiceMode || isVideoMode) && !checkingDevice && !done);
+    staffPath(session_id), qCount, isVoiceMode && !checkingDevice && !done);
   const maxQ = (sess as any)?.max_questions || 6;
 
   return (
-    <div className="flex h-full overflow-hidden">
-      {/* Khung chat chính */}
-      <div className="flex-1 flex flex-col min-w-0 bg-ink">
-        {/* Header phòng phỏng vấn */}
-        <header className="px-6 py-4 border-b border-edge bg-panel flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/interviews"
-              className="text-slate-400 hover:text-white transition-colors"
-              title="Quay lại danh sách"
-            >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-              </svg>
-            </Link>
-            <div>
-              <div className="text-sm font-semibold text-white flex items-center gap-2">
-                <span>Phòng Vấn đáp Tác tử</span>
-                <span className="badge bg-accent-muted text-accent-light border border-accent/30 font-mono text-[10px]">
-                  SESSION #{session_id.slice(0, 8)}
-                </span>
-              </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">
-                {sess?.job_title || "Vị trí tuyển dụng"} · {sess?.full_name || "Ứng viên"}
-              </div>
-            </div>
+    <div className="flex h-full flex-col">
+      <header className="shrink-0 border-b border-edge bg-panel">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-4 sm:px-6">
+          <div className="min-w-[12rem] flex-1">
+            <Link href="/interviews" className="text-xs link">Về danh sách phỏng vấn</Link>
+            <h1 className="break-words text-xl font-semibold text-strong">{sess?.full_name || "Ứng viên"}</h1>
+            <p className="text-slate-400">{sess?.job_title}</p>
           </div>
+          {sess && <StatusBadge session={done ? { ...sess, status: "completed" } : sess} />}
+          <dl className="flex gap-6">
+            <div><dt className="text-xs text-slate-400">Câu hỏi</dt><dd className="font-semibold tabular-nums text-strong">{isVideoMode ? qCount : `${qCount}/${maxQ}`}</dd></div>
+            <div><dt className="text-xs text-slate-400">Điểm phỏng vấn</dt><dd className="font-semibold tabular-nums text-strong">{score(sInt)}</dd></div>
+          </dl>
+          {done && <Link href={`/interviews/${session_id}/report`} className="btn-primary">Xem báo cáo</Link>}
+        </div>
+      </header>
 
-          <div className="flex items-center gap-4">
-            <div className="text-right font-mono text-xs">
-              <div className="text-slate-400 text-[11px]">
-                {isVideoMode ? "Câu hỏi: " : "Tiến độ: "}
-                <span className="text-white font-semibold">{isVideoMode ? qCount : `${qCount}/${maxQ}`}</span>
-              </div>
-              {!isVideoMode && (
-                <div className="text-teal-light text-xs font-semibold">
-                  S_Int: {sInt.toFixed(3)}
-                </div>
-              )}
-            </div>
-          </div>
-        </header>
-
-        {/* Nội dung hội thoại (Transcript chat) */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
-          {msgs.length === 0 ? (
-            <div className="flex items-center justify-center h-full text-xs text-slate-500">
-              Đang kết nối phiên phỏng vấn…
-            </div>
-          ) : (
-            msgs.map((m, i) => (
-              <MessageBubble
-                key={i}
-                m={isVideoMode ? { ...m, flag: false, s_interview: undefined } : m}
-                index={i}
-              />
-            ))
-          )}
-
-          {sending && (
-            <div className="flex items-center gap-2 text-xs text-slate-400 italic py-2 pl-2">
-              <svg className="w-3.5 h-3.5 animate-spin text-accent-light" viewBox="0 0 24 24" fill="none">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-              </svg>
-              Tác tử đang phân tích và soạn câu hỏi tiếp theo…
-            </div>
-          )}
-
+      <div className="flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
+          {msgs.length === 0 ? <Loading>Đang mở phiên phỏng vấn…</Loading> : msgs.map((m, i) => <MessageBubble key={i} m={m} />)}
+          {sending && <p role="status" className="flex items-center gap-2 text-slate-400"><Spinner /> Đang chấm và soạn câu hỏi tiếp theo…</p>}
           <div ref={bottomRef} />
         </div>
+      </div>
 
-        {/* Cảnh báo lỗi hoặc Discrepancy */}
-        {err && (
-          <div className="mx-6 mb-2 rounded border border-danger/40 bg-danger/10 px-3.5 py-2 text-xs text-danger-light flex items-center justify-between">
-            <span>{err}</span>
-            <button onClick={() => setErr("")} className="text-slate-400 hover:text-white">
-              ✕
-            </button>
-          </div>
-        )}
-
-        {!isVideoMode && fused?.fusion?.is_discrepancy_flag && (
-          <div className="mx-6 mb-2 rounded border border-danger/40 bg-danger/15 px-3.5 py-2.5 text-xs text-danger-light flex items-center justify-between font-medium">
-            <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-danger animate-pulse" />
-              <span>
-                CẢNH BÁO BẪY LỆCH PHA: Độ lệch Δ={fused.fusion.delta_pct}% ≥ 35%. Cần HR can thiệp kiểm tra transcript.
-              </span>
-            </div>
-            <Link
-              href={`/interviews/${session_id}/report`}
-              className="underline text-white hover:text-danger-light text-[11px] ml-2 shrink-0"
-            >
-              Mở báo cáo
-            </Link>
-          </div>
-        )}
-
-        {/* Khung nhập liệu (Input & Audio Bar) */}
-        <div className="p-4 border-t border-edge bg-panel shrink-0">
-          {done && isVideoMode ? (
-            <p className="p-2 text-xs text-teal-light">
-              Buổi phỏng vấn đã hoàn tất. Cảm ơn bạn, câu trả lời đã được gửi đến nhà tuyển dụng. Bạn có thể đóng trang này.
-            </p>
-          ) : done ? (
-            <div className="flex items-center justify-between p-2 bg-teal-muted border border-teal/30 rounded-md">
-              <div className="flex items-center gap-2 text-xs text-teal-light font-medium">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                </svg>
-                Phiên phỏng vấn đã hoàn tất. Điểm số đã được tự động tính toán.
-              </div>
-              <button
-                onClick={() => router.push(`/interviews/${session_id}/report`)}
-                className="btn-primary text-xs"
-              >
-                Xem Báo Cáo Đánh Giá Toàn Diện
-              </button>
-            </div>
-          ) : (isVoiceMode || isVideoMode) && checkingDevice ? (
-            <DeviceCheck
-              camera={isVideoMode}
-              required={isVideoMode && deviceCheck === null}
-              onDone={() => setDeviceCheck(false)}
-            />
+      <div className="shrink-0 border-t border-edge bg-panel">
+        <div className="mx-auto max-w-4xl space-y-3 p-4 sm:px-6">
+          {err && <Notice error onClose={() => setErr("")}>{err}</Notice>}
+          {fused?.fusion?.is_discrepancy_flag && (
+            <Notice error>Điểm CV và điểm phỏng vấn lệch {fused.fusion.delta_pct}%. Ngưỡng cảnh báo: 35%.</Notice>
+          )}
+          {done ? (
+            <p>Ứng viên đã trả lời xong và có điểm tổng.</p>
           ) : isVideoMode ? (
-            <div className="space-y-3">
-              <VideoAnswer
-                sessionId={session_id}
-                question={qCount}
-                voice={voice}
-                onStale={loadSession}
-                onCheckDevice={() => setDeviceCheck(true)}
-                onAnswer={(text, result) => {
-                  setErr("");
-                  setMsgs((m) => [...m, { speaker: "candidate", content: text }]);
-                  handleResult(result);
-                }}
-              />
-            </div>
+            <p>
+              Liên kết dành cho ứng viên có trong{" "}
+              <Link href="/interviews" className="link">danh sách phỏng vấn</Link>.
+            </p>
+          ) : isVoiceMode && checkingDevice ? (
+            <DeviceCheck camera={false} required={false} onDone={() => setDeviceCheck(false)} />
           ) : isVoiceMode ? (
             <div className="space-y-3">
               {(pendingAudio || transcribing) && (
-                <div className="rounded-md border border-teal/30 bg-ink/80 p-3 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <span className="badge bg-teal-muted text-teal-light border border-teal/30 text-[10px] font-mono">
-                        VOICE TRANSCRIPT (CHỈ ĐỌC)
-                      </span>
-                      {transcribing && (
-                        <span className="text-slate-300 italic text-[11px]">
-                          Đang chuyển giọng nói sang văn bản…
-                        </span>
-                      )}
+                <div className="space-y-3 rounded-md bg-panelLight p-4">
+                  {transcribing ? (
+                    <p role="status" className="flex items-center gap-2"><Spinner /> Đang chép lời…</p>
+                  ) : <>
+                    <p className="whitespace-pre-wrap text-strong">{input || "Không nhận diện được lời nói. Vui lòng ghi âm lại."}</p>
+                    {pendingAudio && <audio controls src={pendingAudio.url} className="h-9 w-full max-w-sm" />}
+                    <p className="text-xs text-slate-400">Không thể sửa bản chép lời. Chọn Nói lại để ghi âm lại.</p>
+                    <div className="flex gap-2">
+                      <button type="button" onClick={sendText} disabled={sending || !pendingAudio || !input.trim()} className="btn-primary">
+                        {sending ? "Đang gửi…" : "Gửi câu trả lời"}
+                      </button>
+                      <button type="button" onClick={() => { clearPendingAudio(); setInput(""); setErr(""); }} disabled={sending} className="btn-ghost">Nói lại</button>
                     </div>
-                    {pendingAudio && !transcribing && (
-                      <audio
-                        controls
-                        src={pendingAudio.url}
-                        className="h-7 max-w-xs"
-                      />
-                    )}
-                  </div>
-
-                  {!transcribing && (
-                    <div className="rounded border border-edge/70 bg-panel/80 px-3 py-2 text-xs text-slate-200 whitespace-pre-wrap select-text">
-                      {input || (
-                        <span className="text-slate-500 italic">
-                          Không nhận diện được nội dung — hãy bấm "Nói lại".
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  {!transcribing && (
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <span className="text-[11px] text-slate-400">
-                        Chế độ Voice không cho sửa text trực tiếp. Nếu nhận diện sai, bấm <b>Nói lại</b>.
-                      </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            clearPendingAudio();
-                            setInput("");
-                            setErr("");
-                          }}
-                          disabled={sending}
-                          className="btn-ghost h-8 px-3 text-xs border border-edge"
-                        >
-                          Nói lại
-                        </button>
-                        <button
-                          type="button"
-                          onClick={sendText}
-                          disabled={sending || !pendingAudio || !input.trim()}
-                          className="btn-primary h-8 px-4 text-xs"
-                        >
-                          {sending ? "Đang gửi…" : "Gửi câu trả lời"}
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                  </>}
                 </div>
               )}
-
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={toggleMic}
                   disabled={(voice.busy && !recording) || micRequest || sending || transcribing}
-                  className={`h-10 px-4 rounded-md flex items-center justify-center gap-2 text-xs font-medium transition-all duration-150 shrink-0 ${
-                    recording
-                      ? "bg-danger text-white animate-pulse shadow-md shadow-danger/30"
-                      : "btn-primary"
-                  }`}
+                  className={`shrink-0 ${recording ? "btn-danger" : "btn-primary"}`}
                 >
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
@@ -544,8 +392,8 @@ export default function InterviewRoomPage() {
                 </button>
 
                 {recording ? (
-                  <div className="flex items-center gap-2 h-10 px-3 bg-ink/60 rounded border border-danger/40 flex-1">
-                    <span className="text-[11px] font-mono text-danger-light shrink-0">
+                  <div className="flex items-center gap-2 h-10 px-3 flex-1 overflow-hidden rounded-md bg-danger-muted">
+                    <span className="text-xs tabular-nums text-danger-light shrink-0">
                       ● {String(Math.floor(recSeconds / 60)).padStart(2, "0")}:
                       {String(recSeconds % 60).padStart(2, "0")}
                     </span>
@@ -553,19 +401,19 @@ export default function InterviewRoomPage() {
                       {waveAmps.map((v, idx) => (
                         <div
                           key={idx}
-                          className="w-1 rounded-t bg-teal-light transition-all duration-75"
+                          className="w-1 rounded-t bg-danger"
                           style={{ height: `${Math.max(4, v * 26)}px` }}
                         />
                       ))}
                     </div>
                   </div>
                 ) : (
-                  <span className="text-[11px] text-slate-400 flex flex-wrap items-center gap-x-3">
+                  <span className="text-xs text-slate-400 flex flex-wrap items-center gap-x-3">
                     <QuestionVoiceControl voice={voice} />
-                    Phiên phỏng vấn Voice — chỉ trả lời bằng giọng nói (không nhập text).{" "}
+                    Trả lời bằng giọng nói.
                     <button
                       type="button"
-                      className="underline"
+                      className="link"
                       disabled={micRequest || sending || transcribing || !!pendingAudio}
                       onClick={() => setDeviceCheck(true)}
                     >
@@ -578,9 +426,9 @@ export default function InterviewRoomPage() {
           ) : (
             <div className="flex items-end gap-2.5">
               <textarea
-                className="inp flex-1 resize-none min-h-[2.5rem] max-h-28 py-2 text-xs font-sans"
+                className="inp max-h-28 min-h-[2.5rem] flex-1 resize-none"
                 rows={1}
-                placeholder="Nhập câu trả lời của ứng viên… (Nhấn Enter để gửi, Shift+Enter xuống dòng)"
+                placeholder="Nhập câu trả lời. Enter để gửi, Shift+Enter để xuống dòng."
                 value={input}
                 onChange={(e) => {
                   if (typingStart == null && e.target.value) {
@@ -602,7 +450,7 @@ export default function InterviewRoomPage() {
                 type="button"
                 onClick={sendText}
                 disabled={sending || !input.trim()}
-                className="btn-primary h-10 px-5 text-xs shrink-0"
+                className="btn-primary shrink-0"
               >
                 {sending ? "Đang gửi…" : "Gửi trả lời"}
               </button>
@@ -610,168 +458,21 @@ export default function InterviewRoomPage() {
           )}
         </div>
       </div>
-
-      {/* Panel bên phải: Thông tin ứng viên & Giám sát Tác tử */}
-      <aside className="w-72 shrink-0 border-l border-edge bg-panel p-5 space-y-5 overflow-y-auto hidden md:block">
-        {/* Candidate Profile Card */}
-        <div className="rounded-lg border border-edge bg-ink/70 p-4 space-y-3">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-full bg-accent/20 border border-accent/40 text-accent-light flex items-center justify-center text-sm font-bold font-mono">
-              {(sess?.full_name || "C")[0].toUpperCase()}
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-white truncate">
-                {sess?.full_name || "Ứng viên"}
-              </div>
-              <div className="text-[11px] text-slate-400 truncate">
-                {sess?.job_title || "Vị trí tuyển dụng"}
-              </div>
-            </div>
-          </div>
-
-          <div className="pt-3 border-t border-edge/60 space-y-1.5 text-[11px] font-mono">
-            <div className="flex justify-between">
-              <span className="text-slate-500 font-sans">Trạng thái:</span>
-              <span className="text-slate-200 capitalize">{sess?.status || "active"}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500 font-sans">Chế độ vấn đáp:</span>
-              <span className="text-slate-200 capitalize">{sess?.mode || "text"}</span>
-            </div>
-            {!isVideoMode && (
-              <div className="flex justify-between pt-1 border-t border-edge/40">
-                <span className="text-slate-400 font-sans">S_Interview hiện tại:</span>
-                <span className="font-bold text-teal-light">{sInt.toFixed(3)}</span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {isVideoMode ? (
-          <div className="rounded-lg border border-edge bg-ink/50 p-4 space-y-2 text-[11px] text-slate-300 leading-relaxed">
-            <div className="font-semibold text-white text-xs">Cách trả lời</div>
-            <p>Mỗi câu hỏi ghi một video riêng, tối đa 3 phút.</p>
-            <p>Bạn có thể xem lại và quay lại trước khi gửi.</p>
-            <p>Nhìn vào camera và nói với âm lượng như lúc thử micro.</p>
-          </div>
-        ) : (
-          <>
-            {/* Hệ thống 3 Tác tử (Multi-Agent Info) */}
-            <div className="rounded-lg border border-edge bg-ink/50 p-4 space-y-2.5 text-[11px]">
-              <div className="font-semibold text-white text-xs flex items-center gap-1.5 pb-1 border-b border-edge">
-                <svg className="w-3.5 h-3.5 text-accent-light" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                </svg>
-                Bộ ba Tác tử Giám định
-              </div>
-
-              <div className="space-y-1">
-                <span className="font-semibold text-slate-200 block">1. Interviewer Agent:</span>
-                <p className="text-slate-400 text-[10px] leading-relaxed">
-                  Sinh câu hỏi động bám sát CV + JD + cấp bậc thâm niên.
-                </p>
-              </div>
-
-              <div className="space-y-1">
-                <span className="font-semibold text-danger-light block">2. Inspector Agent:</span>
-                <p className="text-slate-400 text-[10px] leading-relaxed">
-                  Phát hiện và vô hiệu hóa tấn công Prompt Injection / trốn tránh câu hỏi.
-                </p>
-              </div>
-
-              <div className="space-y-1">
-                <span className="font-semibold text-teal-light block">3. Evaluator Agent:</span>
-                <p className="text-slate-400 text-[10px] leading-relaxed">
-                  Chấm điểm độc lập theo 4 tiêu chí: Liên quan, Đầy đủ, Mạch lạc, Chuẩn xác.
-                </p>
-              </div>
-            </div>
-
-            {/* Nút tắt xem báo cáo */}
-            <Link
-              href={`/interviews/${session_id}/report`}
-              className="btn-ghost w-full text-center text-xs py-2 block"
-            >
-              Mở Báo cáo & Bằng chứng Giải trình
-            </Link>
-          </>
-        )}
-      </aside>
     </div>
   );
 }
 
-function MessageBubble({ m, index }: { m: ChatMsg; index: number }) {
+function MessageBubble({ m }: { m: ChatMsg }) {
   const isAgent = m.speaker === "agent";
-
   return (
-    <div className={`flex gap-3 ${isAgent ? "justify-start" : "justify-end"}`}>
-      {isAgent && (
-        <div className="w-7 h-7 rounded-md bg-accent/20 border border-accent/40 text-accent-light flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
-          AI
-        </div>
-      )}
-
-      <div
-        className={`max-w-[80%] rounded-lg px-4 py-3 text-xs leading-relaxed transition-all shadow-sm ${
-          isAgent
-            ? "bg-panel border border-edge text-slate-200"
-            : m.flag
-            ? "bg-danger-muted border border-danger/50 text-slate-100"
-            : "bg-panelLight border border-edgeStrong text-slate-100"
-        }`}
-      >
-        <div className="flex items-center justify-between gap-4 mb-1.5 pb-1 border-b border-white/5">
-          <span
-            className={`text-[10px] font-semibold tracking-wider uppercase font-mono ${
-              isAgent ? "text-accent-light" : m.flag ? "text-danger-light" : "text-teal-light"
-            }`}
-          >
-            {isAgent ? "Interviewer Agent" : "Ứng viên"}
-          </span>
-
-          <span className="text-[10px] text-slate-500 font-mono">#{index + 1}</span>
-        </div>
-
-        {m.flag && (
-          <div className="mb-2 rounded bg-danger/20 border border-danger/40 px-2 py-1 text-[10px] font-semibold text-danger-light flex items-center gap-1.5">
-            <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-            BỊ CHẶN BỞI INSPECTOR: {m.reason || "Phát hiện Prompt Injection / Evasion"}
-          </div>
-        )}
-
-        <div className="whitespace-pre-wrap">{m.content}</div>
-
-        {!isAgent && m.audio_id && (
-          <div className="mt-2.5 pt-2 border-t border-white/10 space-y-1">
-            <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-teal-light" />
-              Bản ghi âm gốc (Voice Raw)
-            </span>
-            <audio
-              controls
-              preload="metadata"
-              src={getAudioUrl(m.audio_id)}
-              className="w-full h-8 max-w-xs"
-            />
-          </div>
-        )}
-
-        {!isAgent && m.s_interview != null && !m.flag && (
-          <div className="mt-2 pt-1.5 border-t border-white/5 flex items-center justify-end gap-1.5 text-[10px] font-mono text-teal-light">
-            <span>Evaluator score:</span>
-            <b>{m.s_interview.toFixed(3)}</b>
-          </div>
-        )}
+    <div className={`rounded-lg p-4 ${isAgent ? "border border-edge bg-panel sm:mr-16" : `ml-6 sm:ml-16 ${m.flag ? "bg-danger-muted" : "bg-accent-muted"}`}`}>
+      <div className="mb-1 flex flex-wrap justify-between gap-x-4 text-xs text-slate-400">
+        <span>{isAgent ? "Người phỏng vấn AI" : "Ứng viên"}</span>
+        {!isAgent && m.s_interview != null && !m.flag && <span>Điểm nội dung <b className="tabular-nums text-strong">{score(m.s_interview)}</b></span>}
       </div>
-
-      {!isAgent && (
-        <div className="w-7 h-7 rounded-md bg-teal/20 border border-teal/40 text-teal-light flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
-          UV
-        </div>
-      )}
+      {m.flag && <p className="mb-2 font-medium text-danger-light">Bị gắn cờ: {flagReason(m.reason)}</p>}
+      <p className={`whitespace-pre-wrap break-words leading-relaxed ${isAgent ? "text-strong" : ""}`}>{m.content}</p>
+      {!isAgent && m.audio_id && <audio controls preload="metadata" src={getAudioUrl(m.audio_id)} className="mt-3 h-9 w-full max-w-sm" />}
     </div>
   );
 }

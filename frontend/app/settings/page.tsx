@@ -7,8 +7,8 @@ import {
   getRankerConfig,
   setRankerConfig,
   clearDatabase,
-  getHealth,
 } from "@/lib/api";
+import { Field, Notice, PageHeader } from "@/components/ui";
 import type { RankerConfig } from "@/lib/types";
 
 const PROVIDERS: Record<
@@ -22,39 +22,46 @@ const PROVIDERS: Record<
   }
 > = {
   ollama: {
-    label: "Ollama (Local)",
-    hint: "Small Language Model chạy cục bộ — hỗ trợ hotswap nhanh (gemma3:4b, qwen2.5:3b...)",
+    label: "Ollama (trên máy)",
+    hint: "Chạy mô hình trên máy chủ, ví dụ gemma3:4b hoặc qwen2.5:3b.",
     needKey: false,
     needUrl: true,
     ph: { url: "http://localhost:11434", model: "gemma3:4b" },
   },
   lmstudio: {
     label: "LM Studio",
-    hint: "OpenAI-compatible local server tải model tự chọn",
+    hint: "Sử dụng mô hình đã tải trong LM Studio.",
     needKey: false,
     needUrl: true,
     ph: { url: "http://localhost:1234/v1", model: "local-model" },
   },
   openai: {
     label: "OpenAI",
-    hint: "Điện toán đám mây GPT-4o / GPT-4o-mini độ chính xác cao",
+    hint: "Gọi API của OpenAI. Nội dung CV và câu trả lời được gửi ra ngoài.",
     needKey: true,
     needUrl: false,
     ph: { key: "sk-...", model: "gpt-4o-mini" },
   },
   vllm: {
     label: "vLLM / OpenRouter",
-    hint: "Hạ tầng phục vụ model suy luận cao tốc hoặc trung tâm OpenRouter",
+    hint: "Máy chủ vLLM riêng hoặc OpenRouter. Với OpenRouter, nội dung được gửi ra ngoài.",
     needKey: true,
     needUrl: true,
     ph: { url: "http://localhost:8001/v1", key: "Bearer key", model: "model-id" },
   },
   gemini: {
     label: "Google Gemini",
-    hint: "Google AI Generative Language API (Gemini 3.5 Flash-Lite / 3.1 Flash-Lite)",
+    hint: "Gọi API của Google. Nội dung CV và câu trả lời được gửi ra ngoài.",
     needKey: true,
     needUrl: false,
     ph: { key: "Tự dùng GEMINI_API_KEY nếu để trống", model: "gemini-3.5-flash-lite" },
+  },
+  rule: {
+    label: "Không dùng LLM",
+    hint: "Dùng câu hỏi mẫu và chấm theo quy tắc. Chỉ dùng để chạy thử.",
+    needKey: false,
+    needUrl: false,
+    ph: {},
   },
 };
 
@@ -67,11 +74,11 @@ export default function SettingsPage() {
   const [apiKey, setApiKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
-  const [health, setHealth] = useState<any>(null);
+  const [msgErr, setMsgErr] = useState(false);
 
   // Matching / Screening Ranker Hotswap state
   const [rankerCfg, setRankerCfg] = useState<RankerConfig | null>(null);
-  const [ranker, setRanker] = useState("greedy");
+  const [ranker, setRanker] = useState("confit-v2");
   const [neuralPath, setNeuralPath] = useState("");
   const [fsegnnPath, setFsegnnPath] = useState("");
   const [rankerBusy, setRankerBusy] = useState(false);
@@ -86,7 +93,7 @@ export default function SettingsPage() {
   async function handleClearDb() {
     if (
       !window.confirm(
-        "Bạn có chắc chắn muốn XÓA SẠCH toàn bộ dữ liệu (Jobs, CV, Screening, Interviews, Fusion)? Hành động này không thể hoàn tác."
+        "Xóa mọi vị trí, CV, kết quả xếp hạng và phiên phỏng vấn? Không khôi phục được."
       )
     ) {
       return;
@@ -97,9 +104,9 @@ export default function SettingsPage() {
     try {
       const r = await clearDatabase();
       const total = Object.values(r.deleted || {}).reduce((a, b) => a + b, 0);
-      setDbMsg(`Đã dọn sạch database (${total} bản ghi đã xóa).`);
+      setDbMsg(`Đã xóa ${total} bản ghi.`);
     } catch (e: any) {
-      setDbMsg(e.message || "Lỗi khi xóa database");
+      setDbMsg(e.message || "Không xóa được dữ liệu.");
       setDbErr(true);
     } finally {
       setClearingDb(false);
@@ -122,8 +129,8 @@ export default function SettingsPage() {
         setNeuralPath(rc.neural_ce_path || "");
         setFsegnnPath(rc.fsegnn_model_path || "");
       }
-      setHealth(await getHealth().catch(() => null));
     } catch (e: any) {
+      setMsgErr(true);
       setMsg(e.message);
     }
   }
@@ -140,9 +147,8 @@ export default function SettingsPage() {
         fsegnn_model_path: ranker === "fsegnn-pjf" ? fsegnnPath : undefined,
       });
       setRankerCfg(updated);
-      setHealth(await getHealth().catch(() => null));
       setRankerMsg(
-        `Đã chuyển sang ${updated.ranker}${updated.available ? " (Sẵn sàng)" : " (Cảnh báo: chưa tìm thấy model tại đường dẫn)"}`
+        updated.available ? "Đã đổi mô hình xếp hạng." : "Đã đổi, nhưng không tìm thấy tệp mô hình ở đường dẫn này."
       );
       setRankerErr(!updated.available);
     } catch (e: any) {
@@ -172,344 +178,106 @@ export default function SettingsPage() {
       });
       await load();
       const updated = await getLLMConfig();
-      setMsg(`Đã áp dụng cấu hình thành công — Backend: ${updated.backend}`);
+      setMsgErr(!updated.available && provider !== "rule");
+      setMsg(provider === "rule" ? "Đã lưu. Hệ thống dùng câu hỏi mẫu và chấm theo quy tắc." : updated.available ? `Đã lưu. Đang dùng ${updated.backend}.` : "Đã lưu nhưng chưa kết nối được LLM. Kiểm tra địa chỉ, API key và tên mô hình.");
     } catch (e: any) {
+      setMsgErr(true);
       setMsg(e.message);
     } finally {
       setBusy(false);
     }
   }
 
+  const activeRanker = rankerCfg?.rankers.find((r) => r.id === rankerCfg.ranker);
+  const chosen = rankerCfg?.rankers.find((r) => r.id === ranker);
+
   return (
-    <div className="p-8 w-full space-y-7">
-      {/* Header */}
-      <header className="pb-2 border-b border-edge">
-        <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
-          System Engine & Model Settings
-        </h1>
-        <p className="text-xs text-slate-400 mt-0.5">
-          Tùy chỉnh nhà cung cấp LLM, cấu hình tham số suy luận và chuyển đổi dự phòng (Rule Fallback)
-        </p>
-      </header>
+    <div className="page max-w-4xl">
+      <PageHeader title="Cấu hình mô hình" note="Cấu hình áp dụng cho toàn hệ thống sau khi lưu." />
 
-      {/* Health Overview Cards */}
-      {health && (
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3.5">
-          <div className="rounded-lg border border-edge bg-panel p-3.5">
-            <span className="text-[11px] text-slate-500 font-medium block">API Gateway</span>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  health.ok ? "bg-teal-light" : "bg-danger"
-                }`}
-              />
-              <span className="text-xs font-mono text-white font-semibold uppercase">
-                {health.ok ? "ONLINE" : "OFFLINE"}
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-edge bg-panel p-3.5">
-            <span className="text-[11px] text-slate-500 font-medium block">Matching Ranker</span>
-            <span className="text-xs font-mono text-teal-light font-semibold block mt-1 truncate" title={health.ranker || ranker}>
-              {health.ranker || ranker}
-            </span>
-          </div>
-
-          <div className="rounded-lg border border-edge bg-panel p-3.5">
-            <span className="text-[11px] text-slate-500 font-medium block">Embedder Backend</span>
-            <span className="text-xs font-mono text-white font-semibold block mt-1 truncate" title={health.embedder}>
-              {health.embedder}
-            </span>
-          </div>
-
-          <div className="rounded-lg border border-edge bg-panel p-3.5">
-            <span className="text-[11px] text-slate-500 font-medium block">LLM Engine</span>
-            <span className="text-xs font-mono text-accent-light font-semibold block mt-1 truncate" title={health.llm}>
-              {health.llm}
-            </span>
-          </div>
-
-          <div className="rounded-lg border border-edge bg-panel p-3.5">
-            <span className="text-[11px] text-slate-500 font-medium block">Whisper STT</span>
-            <span className="text-xs font-mono text-slate-200 font-semibold block mt-1 truncate" title={health.stt}>
-              {health.stt}
-            </span>
-          </div>
+      <section className="card space-y-5 p-6">
+        <div>
+          <h2 className="text-base font-semibold text-strong">Mô hình xếp hạng CV</h2>
+          {activeRanker && <p className="mt-1 text-slate-400">Đang dùng {activeRanker.label}{activeRanker.available ? "" : ", nhưng máy chủ chưa có tệp mô hình"}.</p>}
         </div>
-      )}
-
-      {/* Cấu hình Matching / Screening Ranker (Hotswap) */}
-      <section className="rounded-lg border border-edge bg-panel p-6 space-y-5 shadow-sm">
-        <div className="flex items-center justify-between pb-3 border-b border-edge">
-          <div>
-            <h2 className="text-sm font-semibold text-white">CV Matching / Screening Ranker (Hotswap)</h2>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Chuyển đổi nóng bộ xếp hạng CV (Module 1) không cần khởi động lại server
-            </p>
-          </div>
-          {rankerCfg && (
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] text-slate-400 font-mono">Đang kích hoạt:</span>
-              <span
-                className={`badge font-mono text-[10px] border ${
-                  rankerCfg.available
-                    ? "bg-teal-muted text-teal-light border-teal/30"
-                    : "bg-danger-muted text-danger-light border-danger/30"
-                }`}
-              >
-                {rankerCfg.ranker} {rankerCfg.available ? "" : "(Thiếu model)"}
-              </span>
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {(rankerCfg?.rankers || [
-            { id: "greedy", label: "Greedy + SBERT", hint: "Greedy One-to-One Skill Matching + SBERT", available: true, model_version: "greedy-v1" },
-            { id: "neural", label: "Neural Ranker (Cross-Encoder)", hint: "MiniLM Top-30 + Cross-Encoder ce_doan_seed13", available: false, model_version: "neural-minilm-ce-seed13" },
-            { id: "fsegnn-pjf", label: "FSE-GNN-PJF", hint: "MiniLM Top-30 + FSE-GNN-PJF checkpoint", available: false, model_version: "fsegnn-pjf" },
-            { id: "confit-v2", label: "ConFit v2", hint: "Bi-encoder tinh chỉnh + HyRE", available: false, model_version: "confit-v2" },
-          ]).map((rk) => {
-            const isSelected = ranker === rk.id;
-            return (
-              <button
-                key={rk.id}
-                type="button"
-                onClick={() => setRanker(rk.id)}
-                className={`rounded-md border p-3 text-left transition-all duration-150 ${
-                  isSelected
-                    ? "border-accent bg-accent/15 text-white shadow-sm"
-                    : "border-edge bg-ink/70 text-slate-300 hover:border-edgeStrong"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className={`text-xs font-semibold ${isSelected ? "text-accent-light" : "text-slate-200"}`}>
-                    {rk.label}
-                  </span>
-                  <span
-                    className={`h-2 w-2 rounded-full shrink-0 ${
-                      rk.available ? "bg-teal-light" : "bg-slate-600"
-                    }`}
-                    title={rk.available ? "Sẵn sàng" : "Chưa có file model"}
-                  />
-                </div>
-                <div className="text-[10px] font-mono text-slate-400 mt-1 truncate">
-                  {rk.model_version} · {rk.available ? "Sẵn sàng" : "Chưa có model"}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {rankerCfg && (
-          <div className="rounded-md bg-ink/40 border border-edge/60 p-3 text-xs text-slate-300">
-            <span className="text-slate-500 font-medium mr-1.5">Mô tả:</span>
-            {rankerCfg.rankers.find((r) => r.id === ranker)?.hint}
-          </div>
-        )}
-
         <form onSubmit={applyRanker} className="space-y-4">
+          <fieldset className="grid gap-3 sm:grid-cols-2">
+            <legend className="sr-only">Mô hình xếp hạng CV</legend>
+            {(rankerCfg?.rankers || []).map((rk) => (
+              <Choice key={rk.id} name="ranker" checked={ranker === rk.id} onChange={() => setRanker(rk.id)}
+                label={rk.label} note={rk.available ? "Sẵn sàng" : "Chưa có tệp mô hình"} />
+            ))}
+          </fieldset>
+          {chosen?.hint && <p className="text-slate-400">{chosen.hint}</p>}
           {ranker === "neural" && (
-            <div className="space-y-1">
-              <label className="text-xs text-slate-300 font-medium">
-                Đường dẫn thư mục Cross-Encoder (<code className="text-accent-light">NEURAL_CE_PATH</code>)
-              </label>
-              <input
-                className="inp text-xs font-mono"
-                value={neuralPath}
-                onChange={(e) => setNeuralPath(e.target.value)}
-                placeholder="D:\hc\KhoaLuan\HRSystem\backend\app\models\ce_doan_seed13"
-              />
-            </div>
+            <Field label="Thư mục Cross-Encoder" hint="Biến môi trường NEURAL_CE_PATH">
+              <input className="inp" value={neuralPath} onChange={(e) => setNeuralPath(e.target.value)} placeholder="backend/app/models/ce_doan_seed13" />
+            </Field>
           )}
-
           {ranker === "fsegnn-pjf" && (
-            <div className="space-y-1">
-              <label className="text-xs text-slate-300 font-medium">
-                Đường dẫn checkpoint (<code className="text-accent-light">FSEGNN_PJF_MODEL_PATH</code>)
-              </label>
-              <input
-                className="inp text-xs font-mono"
-                value={fsegnnPath}
-                onChange={(e) => setFsegnnPath(e.target.value)}
-                placeholder="fsegnn_pjf/fsegnn_pjf.pt"
-              />
-            </div>
+            <Field label="Tệp checkpoint" hint="Biến môi trường FSEGNN_PJF_MODEL_PATH">
+              <input className="inp" value={fsegnnPath} onChange={(e) => setFsegnnPath(e.target.value)} placeholder="fsegnn_pjf/fsegnn_pjf.pt" />
+            </Field>
           )}
-
-          <div className="flex items-center justify-between pt-1">
-            <button
-              type="submit"
-              disabled={rankerBusy}
-              className="btn-primary text-xs"
-            >
-              {rankerBusy ? "Đang chuyển Ranker…" : "Áp dụng Ranker ngay"}
-            </button>
-
-            {rankerMsg && (
-              <span className={`text-xs font-mono ${rankerErr ? "text-danger-light" : "text-teal-light"}`}>
-                {rankerMsg}
-              </span>
-            )}
-          </div>
+          {rankerMsg && <Notice error={rankerErr}>{rankerMsg}</Notice>}
+          <button type="submit" disabled={rankerBusy} className="btn-primary">{rankerBusy ? "Đang đổi…" : "Áp dụng mô hình"}</button>
         </form>
       </section>
 
-      {/* Cấu hình LLM Provider */}
-      <section className="rounded-lg border border-edge bg-panel p-6 space-y-5 shadow-sm">
-        <div className="flex items-center justify-between pb-3 border-b border-edge">
-          <div>
-            <h2 className="text-sm font-semibold text-white">Lựa chọn LLM Inference Provider</h2>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Cung cấp năng lực suy luận cho Interviewer Agent và Evaluator Agent
-            </p>
-          </div>
-          {cfg && (
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] text-slate-400 font-mono">Đang kích hoạt:</span>
-              <span
-                className={`badge font-mono text-[10px] border ${
-                  cfg.available
-                    ? "bg-teal-muted text-teal-light border-teal/30"
-                    : "bg-danger-muted text-danger-light border-danger/30"
-                }`}
-              >
-                {cfg.backend} {cfg.available ? "" : "(Rule fallback)"}
-              </span>
-            </div>
-          )}
+      <section className="card space-y-5 p-6">
+        <div>
+          <h2 className="text-base font-semibold text-strong">Mô hình ngôn ngữ (LLM)</h2>
+          <p className="mt-1 text-slate-400">
+            Dùng để đặt câu hỏi và chấm nội dung câu trả lời. {cfg && (cfg.available
+              ? `Đang dùng ${cfg.backend}.`
+              : cfg.provider === "rule" ? "Đang dùng câu hỏi mẫu và chấm theo quy tắc, không dùng LLM."
+              : "Không thể kết nối với LLM. Hệ thống tạm dùng câu hỏi mẫu và chấm theo quy tắc.")}
+          </p>
         </div>
-
-        {/* Danh sách các Provider Button Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-          {Object.entries(PROVIDERS).map(([k, v]) => {
-            const isSelected = provider === k;
-            return (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setProvider(k)}
-                className={`rounded-md border p-3 text-left transition-all duration-150 ${
-                  isSelected
-                    ? "border-accent bg-accent/15 text-white shadow-sm"
-                    : "border-edge bg-ink/70 text-slate-300 hover:border-edgeStrong"
-                }`}
-              >
-                <div className={`text-xs font-semibold ${isSelected ? "text-accent-light" : "text-slate-200"}`}>
-                  {v.label}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="rounded-md bg-ink/40 border border-edge/60 p-3 text-xs text-slate-300">
-          <span className="text-slate-500 font-medium mr-1.5">Mô tả:</span>
-          {pv.hint}
-        </div>
-
-        {/* Input Form */}
         <form onSubmit={apply} className="space-y-4">
+          <fieldset className="grid gap-3 sm:grid-cols-3">
+            <legend className="sr-only">Nhà cung cấp LLM</legend>
+            {Object.entries(PROVIDERS).map(([k, v]) => (
+              <Choice key={k} name="provider" checked={provider === k} onChange={() => setProvider(k)} label={v.label} />
+            ))}
+          </fieldset>
+          <p className="text-slate-400">{pv.hint}</p>
           {pv.needUrl && (
-            <div className="space-y-1">
-              <label className="text-xs text-slate-300 font-medium">Base URL</label>
-              <input
-                className="inp text-xs font-mono"
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder={pv.ph.url}
-              />
-            </div>
+            <Field label="Địa chỉ máy chủ">
+              <input className="inp" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={pv.ph.url} />
+            </Field>
           )}
-
           {pv.needKey && (
-            <div className="space-y-1">
-              <label className="text-xs text-slate-300 font-medium">API Key</label>
-              <input
-                className="inp text-xs font-mono"
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder={pv.ph.key}
-              />
-            </div>
+            <Field label="API key">
+              <input className="inp" type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={pv.ph.key} />
+            </Field>
           )}
-
-          <div className="space-y-1">
-            <label className="text-xs text-slate-300 font-medium">Model ID / Name</label>
-            <div className="flex gap-2">
-              <input
-                className="inp flex-1 text-xs font-mono"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder={pv.ph.model}
-              />
-              {models.length > 0 && (
-                <select
-                  className="inp w-64 text-xs font-mono"
-                  onChange={(e) => e.target.value && setModel(e.target.value)}
-                  defaultValue=""
-                >
-                  <option value="">— Danh sách model phát hiện ({models.length}) —</option>
-                  {models.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between pt-2">
-            <button
-              type="submit"
-              disabled={busy}
-              className="btn-primary text-xs"
-            >
-              {busy ? "Đang áp dụng cấu hình…" : "Áp dụng cấu hình ngay"}
-            </button>
-
-            {msg && (
-              <span className="text-xs font-mono text-teal-light">
-                {msg}
-              </span>
-            )}
-          </div>
+          {provider !== "rule" && <Field label="Tên mô hình" hint={models.length > 0 ? `${models.length} mô hình khả dụng` : undefined}>
+            <input className="inp" list="llm-models" value={model} onChange={(e) => setModel(e.target.value)} placeholder={pv.ph.model} />
+          </Field>}
+          <datalist id="llm-models">{models.map((m) => <option key={m} value={m} />)}</datalist>
+          {msg && <Notice error={msgErr}>{msg}</Notice>}
+          <button type="submit" disabled={busy} className="btn-primary">{busy ? "Đang lưu…" : "Lưu cấu hình LLM"}</button>
         </form>
       </section>
 
-      {/* Quản trị Database (Clear DB) */}
-      <section className="rounded-lg border border-danger/30 bg-panel p-6 space-y-4 shadow-sm">
-        <div className="flex items-center justify-between pb-3 border-b border-edge">
-          <div>
-            <h2 className="text-sm font-semibold text-danger-light">Quản trị Database (Danger Zone)</h2>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Xóa toàn bộ Jobs, CV, kết quả Screening, Phỏng vấn và Fusion để bắt đầu phiên thử nghiệm mới
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleClearDb}
-            disabled={clearingDb}
-            className="rounded-md border border-danger/50 bg-danger/15 hover:bg-danger/25 text-danger-light px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
-          >
-            {clearingDb ? "Đang dọn database…" : "Clear Database"}
-          </button>
+      <section className="card space-y-4 p-6">
+        <div>
+          <h2 className="text-base font-semibold text-strong">Xóa dữ liệu</h2>
+          <p className="mt-1 text-slate-400">Xóa mọi vị trí, CV, kết quả xếp hạng và phiên phỏng vấn. Không khôi phục được.</p>
         </div>
-
-        {dbMsg && (
-          <div className={`text-xs font-mono ${dbErr ? "text-danger-light" : "text-teal-light"}`}>
-            {dbMsg}
-          </div>
-        )}
+        {dbMsg && <Notice error={dbErr}>{dbMsg}</Notice>}
+        <button type="button" onClick={handleClearDb} disabled={clearingDb} className="btn-danger">{clearingDb ? "Đang xóa…" : "Xóa toàn bộ dữ liệu"}</button>
       </section>
-
-      {/* Thông tin giải thích cơ chế chuyển đổi dự phòng */}
-      <div className="rounded-lg border border-edge bg-ink/40 p-4 text-xs text-slate-400 leading-relaxed">
-        <b className="text-slate-200">Cơ chế an toàn (Deterministic Rule Fallback):</b> Nếu LLM Provider được cấu hình gặp sự cố kết nối, mạng chập chờn hoặc hết hạn mức API, hệ thống sẽ tự động hạ cấp an toàn sang bộ quy tắc <code className="text-accent-light">Rule Engine</code> để đảm bảo toàn bộ quy trình sàng lọc và phỏng vấn không bao giờ bị đứt gãy.
-      </div>
     </div>
+  );
+}
+
+function Choice({ name, checked, onChange, label, note }: { name: string; checked: boolean; onChange: () => void; label: string; note?: string }) {
+  return (
+    <label className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 ${checked ? "border-accent-light bg-accent-muted" : "border-edge hover:bg-panelLight"}`}>
+      <input type="radio" name={name} checked={checked} onChange={onChange} className="mt-1 accent-[rgb(var(--accent))]" />
+      <span><span className="block font-medium text-strong">{label}</span>{note && <span className="text-xs text-slate-400">{note}</span>}</span>
+    </label>
   );
 }

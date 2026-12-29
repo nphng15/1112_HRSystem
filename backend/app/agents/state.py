@@ -13,6 +13,7 @@ class Turn(TypedDict, total=False):
     content: str
     injection_flag: bool    # verdict Inspector
     injection_reason: str
+    flag_type: str          # injection | gaming | evasion | offtopic; '' nếu sạch
     scores: Dict[str, float]  # relevance/completeness/coherence/accuracy + s_interview
     rationale: str
 

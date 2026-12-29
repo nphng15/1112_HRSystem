@@ -295,7 +295,9 @@ def create_session(conn: sqlite3.Connection, candidate_id: str, job_id: str,
 
 def get_session(conn: sqlite3.Connection, session_id: str) -> Optional[Dict[str, Any]]:
     row = conn.execute(
-        "SELECT * FROM interview_sessions WHERE session_id=?", (session_id,)
+        "SELECT s.*, c.full_name, j.title AS job_title FROM interview_sessions s"
+        " JOIN candidates c ON c.candidate_id = s.candidate_id"
+        " JOIN jobs j ON j.job_id = s.job_id WHERE s.session_id=?", (session_id,)
     ).fetchone()
     return _row_to_dict(row)
 
@@ -351,12 +353,18 @@ def list_sessions(conn: sqlite3.Connection,
                   job_id: Optional[str] = None) -> List[Dict[str, Any]]:
     sql = (
         "SELECT s.session_id, s.status, s.mode, s.started_at, s.ended_at, s.created_at,"
-        " c.candidate_id, c.full_name, c.email, j.job_id, j.title AS job_title,"
-        " f.s_final, f.is_discrepancy_flag"
+        " c.candidate_id, c.full_name, c.email, c.phone, j.job_id, j.title AS job_title,"
+        " t.email AS submitted_email, t.phone AS submitted_phone, t.review_email, t.review_phone,"
+        " f.s_cv, f.s_interview, f.alpha, f.beta, f.s_final, f.hr_override_score,"
+        " f.delta_pct, f.is_discrepancy_flag,"
+        " l.token AS link_token, l.expires_at AS link_expires_at"
         " FROM interview_sessions s"
         " JOIN candidates c ON c.candidate_id = s.candidate_id"
         " JOIN jobs j ON j.job_id = s.job_id"
         " LEFT JOIN fusion_results f ON f.session_id = s.session_id"
+        " LEFT JOIN interview_contacts t ON t.session_id = s.session_id"
+        " LEFT JOIN interview_links l ON l.session_id = s.session_id AND s.status<>'completed'"
+        " AND l.expires_at > datetime('now')"
     )
     params: tuple = ()
     if job_id:
@@ -367,6 +375,8 @@ def list_sessions(conn: sqlite3.Connection,
     out = _rows_to_dicts(rows)
     for r in out:
         r["is_discrepancy_flag"] = bool(r.get("is_discrepancy_flag"))
+        r["review_email"] = bool(r["review_email"])
+        r["review_phone"] = bool(r["review_phone"])
     return out
 
 

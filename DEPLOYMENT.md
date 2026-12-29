@@ -1,6 +1,44 @@
 # Triển khai HR System bằng Docker
 
-## Chạy lần đầu
+## Chạy đầy đủ trên máy mới có GPU NVIDIA
+
+Không cần build. Image lấy từ Docker Hub, trọng số lấy từ GitHub Releases và Hugging Face.
+
+Máy cần có Docker với Compose v2.24 trở lên và quyền dùng GPU trong container. Linux cần NVIDIA Container Toolkit, Windows cần Docker Desktop chạy WSL2 và driver NVIDIA. Kiểm tra GPU trước:
+
+```bash
+docker run --rm --gpus all ubuntu nvidia-smi
+```
+
+Rồi chạy:
+
+```bash
+git clone https://github.com/nphng15/1112_HRSystem.git
+cd 1112_HRSystem
+docker compose -f infra/compose.full.yaml up -d
+docker compose -f infra/compose.full.yaml logs backend | grep "tài khoản admin"   # mật khẩu admin
+```
+
+Mở http://localhost:3000. Lần đầu phải tải nhiều GB nên lệnh `up` chờ khá lâu; các lần sau dùng lại dữ liệu đã tải. Xem tiến độ bằng `docker compose -f infra/compose.full.yaml logs -f models ollama-pull`.
+
+| Phần | Cách chạy |
+|---|---|
+| Xếp hạng CV | ConFit v2 mặc định, có sẵn Greedy + SBERT, Neural Ranker, FSE-GNN-PJF |
+| Câu hỏi và chấm điểm | Ollama `gemma3:4b` trên GPU |
+| Đọc câu hỏi, chép lời | Piper và Whisper `base` trên CPU |
+| Điểm độ tự tin | E2 + eGeMAPS trên GPU, chạy sau khi phỏng vấn kết thúc |
+
+Muốn đổi mật khẩu admin ban đầu, cổng hoặc địa chỉ truy cập thì đặt `HR_ADMIN_PASSWORD`, `HTTP_PORT`, `HTTPS_PORT`, `BIND_ADDRESS`, `SITE_ADDRESS` trong `infra/.env`, ý nghĩa như trong `.env.example`. Ứng viên mở trang từ máy khác thì phải có HTTPS mới dùng được camera và micro, xem [Máy chủ trong mạng nội bộ](#máy-chủ-trong-mạng-nội-bộ).
+
+Nếu bước kiểm tra GPU báo lỗi, chạy bản CPU. Bản này không có điểm độ tự tin:
+
+```bash
+docker compose -f infra/compose.full.yaml -f infra/compose.cpu.yaml up -d
+```
+
+Dữ liệu nằm trong các volume `hrsystem-full_*`, tách với bản chạy từ `docker-compose.yml`. Tài khoản và hồ sơ ở máy cũ không tự chuyển sang; cách sao lưu ở phần [Vận hành](#vận-hành).
+
+## Tự build từ mã nguồn
 
 Cần Docker Engine hoặc Docker Desktop có Compose v2.24 trở lên.
 
@@ -76,7 +114,7 @@ docker compose cp gateway:/data/caddy/pki/authorities/local/root.crt .
 
 Cấu hình như trên, đặt `SITE_ADDRESS=hr.example.com`. Tên miền phải trỏ về máy chủ, cổng 80 và 443 phải mở. Caddy tự xin và gia hạn chứng chỉ.
 
-> API chưa có đăng nhập. Ai vào được trang đều xem được CV và gọi được `POST /api/v1/db/clear` để xóa toàn bộ dữ liệu. Chỉ đưa ra Internet khi đã đặt sau VPN hoặc lớp xác thực.
+> Đặt `HR_ADMIN_PASSWORD` trước lần chạy đầu. Nếu để trống, lấy mật khẩu admin sinh sẵn bằng `docker compose logs backend | grep "tài khoản admin"`. Khi đưa ra Internet phải dùng HTTPS để cookie và link phỏng vấn không bị đọc trộm. Xem [phân quyền](docs/access-control.md).
 
 ### Máy chủ có GPU NVIDIA
 
@@ -137,7 +175,7 @@ docker compose exec backend python -c "import sqlite3; s=sqlite3.connect('/app/d
 docker compose cp backend:/tmp/backup.db ./hr_backup.db
 ```
 
-`curl http://localhost:3000/health` cho biết backend đang dùng thành phần nào:
+Đăng nhập rồi mở `http://localhost:3000/health` để biết backend đang dùng thành phần nào:
 
 | Kết quả | Ý nghĩa |
 |---|---|

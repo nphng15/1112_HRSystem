@@ -145,7 +145,7 @@ def build_explainability(
             "rank": screening_row.get("rank"),
         }
 
-    rationale = _rationale_text(fusion, len(cv_evidence), len(interview_evidence))
+    rationale = _rationale_text(fusion, len(cv_evidence), interview_evidence)
 
     return {
         "component_scores": {
@@ -165,21 +165,24 @@ def build_explainability(
     }
 
 
-def _rationale_text(fusion: Dict[str, Any], n_cv_ev: int, n_iv_ev: int) -> str:
+def _rationale_text(fusion: Dict[str, Any], n_cv_ev: int,
+                    interview: List[Dict[str, Any]]) -> str:
     """Sinh diễn giải tiếng Việt ngắn cho HR."""
     flag = fusion.get("is_discrepancy_flag")
+    scored = [t for t in interview if "scores" in t]
+    injected = sum(t["injection_flag"] for t in scored)
+    skipped = sum(t["injection_flag"] for t in interview) - injected
+    notes = [f"{injected} câu chèn lệnh cho AI tính 0 điểm"] if injected else []
+    if skipped:
+        notes.append(f"{skipped} câu bị gắn cờ khác không tính điểm")
     parts = [
-        f"S_Final={fusion.get('s_final')} (α={fusion.get('alpha')}·S_CV "
-        f"+ β={fusion.get('beta')}·S_Interview).",
-        f"S_CV={fusion.get('s_cv')} dựa trên {n_cv_ev} cặp kỹ năng khớp.",
-        f"S_Interview={fusion.get('s_interview')} từ {n_iv_ev} câu trả lời đã chấm.",
-        f"Δ={fusion.get('delta_pct')}%.",
+        f"Điểm tổng {fusion.get('s_final')} = {fusion.get('alpha')} × điểm CV {fusion.get('s_cv')}"
+        f" + {fusion.get('beta')} × điểm phỏng vấn {fusion.get('s_interview')}.",
+        f"CV có {n_cv_ev} kỹ năng khớp với vị trí.",
+        f"Điểm phỏng vấn là trung bình của {len(scored)} câu trả lời"
+        + (f" ({', '.join(notes)})." if notes else "."),
+        f"Hai điểm lệch nhau {fusion.get('delta_pct')}%, "
+        + (f"đạt ngưỡng cảnh báo {DISCREPANCY_THRESHOLD_PCT:.0f}%."
+           if flag else f"dưới ngưỡng {DISCREPANCY_THRESHOLD_PCT:.0f}%."),
     ]
-    if flag:
-        parts.append(
-            f"CẢNH BÁO: chênh lệch ≥ {DISCREPANCY_THRESHOLD_PCT:.0f}% — "
-            "kích hoạt Fallback UI để HR xem transcript và quyết định ghi đè."
-        )
-    else:
-        parts.append("Chênh lệch trong ngưỡng an toàn — không cần can thiệp.")
     return " ".join(parts)

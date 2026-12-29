@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
+from backend.app.rag.model_lock import exclusive_load
 from backend.app.rag.neural_ranker import cv_chunks, jd_chunks
 
 PAD, UNK = 0, 1
@@ -143,6 +144,7 @@ class FSEGNNPJFRanker:
         torch, _, _ = _torch()
         if self._device is None: self._device = "cuda" if torch.cuda.is_available() else "cpu"
         return self._device
+    @exclusive_load
     def _load(self):
         if self._model is not None: return
         path = Path(self.model_path)
@@ -162,6 +164,7 @@ class FSEGNNPJFRanker:
         model = _model_class()(len(ckpt["vocab"]), embedding_matrix=ckpt["embedding"]); model.load_state_dict(ckpt["state_dict"])
         self._model, self._vocab, self._pmis = model.to(self.device).eval(), ckpt["vocab"], ckpt["pmis"]
         self._max_tokens, self._model_version = metadata["max_tokens"], metadata["model_version"]
+    @exclusive_load
     def _load_bi(self):
         if self._bi is None:
             from sentence_transformers import SentenceTransformer

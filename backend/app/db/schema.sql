@@ -195,3 +195,35 @@ CREATE TABLE IF NOT EXISTS video_confidence (
     status TEXT NOT NULL CHECK(status IN ('pending','ready','unavailable')),
     score REAL CHECK(score BETWEEN 0 AND 3)
 );
+
+-- ---------------------------------------------------------------------------
+-- Dang nhap va link phong van. DB cu: auth.ensure_tables tao them khi khoi dong.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS users (
+    user_id       TEXT PRIMARY KEY,
+    username      TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL CHECK (role IN ('admin','hr')),
+    active        INTEGER NOT NULL DEFAULT 1,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+    token_hash TEXT PRIMARY KEY,                     -- sha256 cua cookie
+    user_id    TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS interview_links (
+    session_id TEXT PRIMARY KEY REFERENCES interview_sessions(session_id) ON DELETE CASCADE,
+    token      TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS interview_contacts (
+    session_id TEXT PRIMARY KEY REFERENCES interview_sessions(session_id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    review_email INTEGER NOT NULL DEFAULT 0,
+    review_phone INTEGER NOT NULL DEFAULT 0
+);

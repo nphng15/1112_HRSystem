@@ -3,38 +3,44 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
-  getConfidence,
-  type VideoScore,
-  getEvaluation,
-  getFusion,
-  overrideScore,
-  getExportMd,
-  getAudioUrl,
+  getConfidence, type VideoScore, getEvaluation, getFusion, overrideScore, getExportMd, getAudioUrl,
 } from "@/lib/api";
-import type {
-  Transcript,
-  Evaluation,
-  FusionResult,
-  Explainability,
-} from "@/lib/types";
-import ScoreBar from "@/components/ScoreBar";
+import type { Transcript, Evaluation, FusionResult, Explainability, InterviewSession, AnswerSignal } from "@/lib/types";
+import { Field, Loading, Modal, Notice, PageHeader, ScoreMix, flagReason, personName, score } from "@/components/ui";
+
+const ACTIONS: Record<string, string> = {
+  contact_submitted: "Ứng viên gửi thông tin liên hệ", contact_reviewed: "Đối chiếu thông tin liên hệ",
+  start_interview: "Tạo phiên", create_link: "Tạo liên kết", revoke_link: "Thu hồi liên kết", anti_cheat: "Đánh dấu cách nhập bất thường",
+  run_fusion: "Tính điểm tổng", override_score: "Sửa điểm tổng",
+};
+
+/** Ghi chú do bộ chấm theo luật để lại; ghi chú của LLM giữ nguyên. */
+function answerNote(text: string) {
+  const rule = text.match(/^heuristic.*: (\d+) words, (\d+) jd-skill hits$/);
+  if (rule) return `${rule[1]} từ · ${rule[2]} kỹ năng liên quan · Chấm theo quy tắc`;
+  if (text === "empty answer") return "Câu trả lời trống: 0 điểm.";
+  if (text.startsWith("evaluation_unavailable")) return "Chưa thể chấm điểm do phản hồi của mô hình không hợp lệ.";
+  return text;
+}
+
+const percent = (x: number) => `${Math.round(x * 100)}%`;
 
 export default function ReportPage() {
   const { session_id } = useParams<{ session_id: string }>();
   const [data, setData] = useState<{
-    session: any;
+    session: InterviewSession;
     transcript: Transcript[];
     evaluations: Evaluation[];
     fusion: FusionResult | null;
     audit: any[];
+    signals?: AnswerSignal[];
   } | null>(null);
   const [explain, setExplain] = useState<Explainability | null>(null);
   const [err, setErr] = useState("");
-  const [oScore, setOScore] = useState("");
-  const [oReason, setOReason] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [confidence, setConfidence] = useState<Record<string, VideoScore>>({});
+
   useEffect(() => {
     let active = true;
     let timer: number;
@@ -55,10 +61,7 @@ export default function ReportPage() {
 
   useEffect(() => {
     if (!session_id) return;
-    Promise.all([
-      getEvaluation(session_id),
-      getFusion(session_id).catch(() => null),
-    ])
+    Promise.all([getEvaluation(session_id), getFusion(session_id).catch(() => null)])
       .then(([ev, fu]) => {
         setData(ev);
         if (fu) setExplain(fu.explain);
@@ -66,43 +69,15 @@ export default function ReportPage() {
       .catch((e) => setErr(e.message));
   }, [session_id]);
 
-  async function doOverride(e: React.FormEvent) {
-    e.preventDefault();
-    const s = parseFloat(oScore);
-    if (isNaN(s) || s < 0 || s > 1) {
-      setErr("Điểm số ghi đè phải là số thực trong khoảng [0.0, 1.0]");
-      return;
-    }
-    setBusy(true);
-    setErr("");
-    try {
-      const f = await overrideScore(
-        session_id,
-        s,
-        oReason || "HR can thiệp đánh giá trực tiếp",
-        "hr:evaluator"
-      );
-      setData((d) => (d ? { ...d, fusion: f } : d));
-      setOScore("");
-      setOReason("");
-    } catch (e: any) {
-      setErr(e.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleExport() {
     setExporting(true);
     try {
-      const md = await getExportMd(session_id);
-      const b = new Blob([md], { type: "text/markdown;charset=utf-8" });
-      const u = URL.createObjectURL(b);
+      const url = URL.createObjectURL(new Blob([await getExportMd(session_id)], { type: "text/markdown;charset=utf-8" }));
       const a = document.createElement("a");
-      a.href = u;
+      a.href = url;
       a.download = `report-session-${session_id.slice(0, 8)}.md`;
       a.click();
-      URL.revokeObjectURL(u);
+      URL.revokeObjectURL(url);
     } catch (e: any) {
       setErr(e.message);
     } finally {
@@ -110,444 +85,212 @@ export default function ReportPage() {
     }
   }
 
-  if (err && !data) {
-    return (
-      <div className="p-8 text-center text-xs text-danger-light">
-        Đã xảy ra lỗi: {err}
-      </div>
-    );
-  }
-
-  if (!data) {
-    return (
-      <div className="flex items-center justify-center h-full p-8 text-xs text-slate-500 gap-2">
-        <svg className="w-4 h-4 animate-spin text-accent-light" viewBox="0 0 24 24" fill="none">
-          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-        </svg>
-        Đang tổng hợp báo cáo đánh giá và bằng chứng giải trình…
-      </div>
-    );
-  }
+  if (!data) return err ? <div className="page"><Notice error>{err}</Notice></div> : <Loading>Đang mở báo cáo…</Loading>;
 
   const f = data.fusion;
-  const effective = f ? f.hr_override_score ?? f.s_final : null;
-  const transcriptById = new Map(
-    (data.transcript || []).map((t) => [t.transcript_id, t])
-  );
-  let turnEvalCounter = 0;
+  const skills = explain?.evidence.cv_skills || [];
+  const parts = explain?.screening_breakdown;
+  const evaluations = new Map(data.evaluations.filter((e) => e.transcript_id).map((e) => [e.transcript_id!, e]));
+  const signals = new Map((data.signals || []).map((s) => [s.transcript_id, s]));
+  const flagged = data.transcript.filter((t) => t.injection_flag).length;
 
   return (
-    <div className="p-8 w-full space-y-7">
-      {/* Header */}
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-edge">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
-              Evaluation & Explainability Report
-            </h1>
-            <span className="badge bg-teal-muted text-teal-light border border-teal/30 font-mono text-[10px]">
-              AUDITED
-            </span>
-          </div>
-          <p className="text-xs text-slate-400 mt-0.5">
-            {data.session.full_name || "Ứng viên"} · {data.session.job_title || "Vị trí tuyển dụng"} · Phiên #{session_id.slice(0, 8)}
-          </p>
-        </div>
+    <div className="page">
+      <PageHeader title={personName(data.session)} note={data.session.job_title}>
+        <Link href="/interviews" className="btn-ghost">Về danh sách</Link>
+        <button onClick={handleExport} disabled={exporting} className="btn-ghost">{exporting ? "Đang tải…" : "Tải báo cáo (.md)"}</button>
+        {f && <button onClick={() => setEditing(true)} className="btn-primary">Sửa điểm tổng</button>}
+      </PageHeader>
 
-        <div className="flex items-center gap-2.5">
-          <button
-            onClick={handleExport}
-            disabled={exporting}
-            className="btn-ghost text-xs"
-          >
-            <svg className="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-            </svg>
-            {exporting ? "Đang xuất…" : "Xuất Báo cáo (.md)"}
-          </button>
-          <Link href={`/interviews/${session_id}`} className="btn-primary text-xs">
-            Trở lại phòng vấn đáp
-          </Link>
-        </div>
-      </header>
+      {err && <Notice error onClose={() => setErr("")}>{err}</Notice>}
+      {f?.is_discrepancy_flag && (
+        <Notice error>Điểm CV và điểm phỏng vấn lệch {f.delta_pct}%. Ngưỡng cảnh báo: 35%.</Notice>
+      )}
+      {flagged > 0 && <Notice error>{flagged} câu trả lời cần xem xét.</Notice>}
 
-      {err && (
-        <div className="rounded-md border border-danger/40 bg-danger/10 px-4 py-3 text-xs text-danger-light flex items-center justify-between">
-          <span>{err}</span>
-          <button onClick={() => setErr("")} className="text-slate-400 hover:text-white">
-            ✕
-          </button>
-        </div>
+      {editing && (
+        <Override sessionId={session_id} onClose={() => setEditing(false)} onSaved={(fusion) => {
+          setData((d) => d && { ...d, fusion });
+          setEditing(false);
+        }} />
       )}
 
-      {/* Grid: 2 Cột Fusion Scores & HR Override */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {/* Fusion Score Card */}
-        <section className="rounded-lg border border-edge bg-panel p-5 space-y-3.5 shadow-sm">
-          <div className="flex items-center justify-between pb-2 border-b border-edge">
-            <span className="text-xs font-semibold text-white">Kết quả Dung hợp Điểm số Tuyển dụng</span>
-            <span className="font-mono text-[10px] text-slate-400">
-              S_Final = α·S_CV + β·S_Int
-            </span>
-          </div>
-
-          {f ? (
-            <div className="space-y-2.5">
-              <ScoreBar label="S_CV (Điểm Hồ sơ)" value={f.s_cv} />
-              <ScoreBar label="S_Interview (Vấn đáp)" value={f.s_interview} />
-              <ScoreBar
-                label="S_Final (Tổng kết)"
-                value={effective ?? f.s_final}
-                bold
-                variant={f.hr_override_score != null ? "amber" : "teal"}
-              />
-
-              <div className="pt-2 border-t border-edge/60 flex items-center justify-between text-[11px] font-mono text-slate-400">
-                <span>Trọng số: α={f.alpha} / β={f.beta}</span>
-                <span>
-                  Độ lệch:{" "}
-                  <b className={f.is_discrepancy_flag ? "text-danger-light" : "text-slate-300"}>
-                    Δ={f.delta_pct}%
-                  </b>
-                </span>
-              </div>
-
-              {f.is_discrepancy_flag && (
-                <div className="rounded bg-danger-muted border border-danger/40 p-2.5 text-[11px] text-danger-light flex items-start gap-2">
-                  <span className="h-2 w-2 rounded-full bg-danger animate-pulse shrink-0 mt-0.5" />
-                  <div>
-                    <b>CẢNH BÁO BẪY LỆCH PHA (DISCREPANCY TRAP):</b> Độ lệch giữa năng lực hồ sơ và kết quả vấn đáp đạt {f.delta_pct}% (vượt ngưỡng an toàn 35%). Đề xuất HR kiểm định lại transcript bên dưới.
-                  </div>
-                </div>
-              )}
-
-              {f.hr_override_score != null && (
-                <div className="rounded bg-amber-muted border border-amber/40 p-2 text-[11px] text-amber-light">
-                  Điểm đã được can thiệp ghi đè bởi <b>{f.hr_overridden_by || "HR"}</b>:{" "}
-                  <b>{f.hr_override_score}</b> (Lý do: {f.hr_override_reason || "Không ghi chú"})
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="p-6 text-center text-xs text-slate-500">
-              Chưa có dữ liệu dung hợp điểm. Hãy quay lại phòng phỏng vấn để hoàn tất phiên.
-            </div>
-          )}
-        </section>
-
-        {/* HR Override Box */}
-        <section className="rounded-lg border border-edge bg-panel p-5 space-y-3.5 shadow-sm">
-          <div className="flex items-center justify-between pb-2 border-b border-edge">
-            <span className="text-xs font-semibold text-white">HR Can thiệp Ghi đè Điểm (Override)</span>
-            <span className="badge bg-amber-muted text-amber-light border border-amber/30 text-[10px]">
-              AUDITED ACTION
-            </span>
-          </div>
-
-          <p className="text-[11px] text-slate-400">
-            Khi phát hiện ứng viên có bất thường hoặc AI đánh giá chưa bao quát hết bối cảnh, HR có toàn quyền ghi đè điểm số cuối cùng. Mọi thay đổi sẽ được lưu vết công khai.
-          </p>
-
-          <form onSubmit={doOverride} className="space-y-3 pt-1">
-            <div className="flex gap-3">
-              <div className="w-28 space-y-1">
-                <label className="text-[10px] text-slate-400 font-medium">Điểm mới [0..1]</label>
-                <input
-                  className="inp text-xs font-mono"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="1"
-                  placeholder="0.85"
-                  value={oScore}
-                  onChange={(e) => setOScore(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="flex-1 space-y-1">
-                <label className="text-[10px] text-slate-400 font-medium">Lý do điều chỉnh</label>
-                <input
-                  className="inp text-xs"
-                  placeholder="Ví dụ: Ứng viên giải thích xuất sắc câu hỏi tình huống…"
-                  value={oReason}
-                  onChange={(e) => setOReason(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-[10px] text-slate-500">
-                Ghi vào `fusion_results` & `audit_logs`
-              </span>
-              <button
-                type="submit"
-                disabled={busy || !f || !oScore}
-                className="btn-primary text-xs"
-              >
-                {busy ? "Đang lưu…" : "Xác nhận Ghi đè Điểm"}
-              </button>
-            </div>
-          </form>
-        </section>
-      </div>
-
-      {/* Thẻ Bằng chứng Giải trình (Explainability Evidence) */}
-      {explain && (
-        <section className="rounded-lg border border-edge bg-panel p-5 space-y-4 shadow-sm">
-          <div className="flex items-center justify-between pb-2 border-b border-edge">
-            <div>
-              <span className="text-xs font-semibold text-white">Bằng chứng Giải trình (Explainable AI)</span>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Minh bạch hóa cơ sở ra quyết định, triệt tiêu hộp đen
+      <section className="card report-score p-6">
+          {f ? <>
+            <h2 className="text-slate-400">Điểm tổng</h2>
+            <p className="mt-1 text-5xl font-semibold tabular-nums text-strong">{score(f.hr_override_score ?? f.s_final)}</p>
+            {f.hr_override_score != null && (
+              <p className="mt-2 text-amber-light">
+                {f.hr_overridden_by || "HR"} đã sửa từ {score(f.s_final)}. Lý do: {f.hr_override_reason || "không ghi"}
               </p>
-            </div>
-            <span className="font-mono text-[10px] text-teal-light">JSON EXPLAINABILITY</span>
-          </div>
+            )}
+            <div className="mt-6"><ScoreMix {...f} tall /></div>
+            <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+              {([["CV", "bg-accent", f.s_cv, f.alpha], ["Phỏng vấn", "bg-amber", f.s_interview, f.beta]] as const).map(([label, color, value, weight]) => (
+                <div key={label}>
+                  <dt className="flex items-center gap-2 text-slate-400"><i className={`h-2.5 w-2.5 rounded-sm ${color}`} />{label}</dt>
+                  <dd className="tabular-nums"><b className="text-base font-semibold text-strong">{score(value)}</b> × {percent(weight)} = {score(value * weight)}</dd>
+                </div>
+              ))}
+            </dl>
+          </> : <p className="text-slate-400">Chưa có điểm tổng. Điểm được tính khi ứng viên trả lời xong câu cuối.</p>}
+      </section>
 
-          <div className="bg-ink/50 p-3.5 rounded-md border border-edge/60 text-xs text-slate-300 leading-relaxed">
-            {explain.rationale}
-          </div>
-
-          {/* Kỹ năng khớp CV <-> JD */}
-          {explain.evidence.cv_skills && explain.evidence.cv_skills.length > 0 && (
-            <div className="space-y-2 pt-1">
-              <span className="text-xs font-medium text-slate-300">
-                Cặp Kỹ năng đã đối sánh (CV ↔ JD Skills Matched):
-              </span>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-                {explain.evidence.cv_skills.slice(0, 12).map((s, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded bg-ink/70 border border-edge/60 p-2 text-[11px] flex items-center justify-between"
-                  >
-                    <span className="text-slate-300 truncate font-mono">
-                      {s.jd_skill} ↔ {s.cv_skill}
-                    </span>
-                    <span className="font-mono text-teal-light ml-1.5 shrink-0 font-medium">
-                      {(s.similarity * 100).toFixed(0)}%
-                    </span>
-                  </div>
-                ))}
+      <section className="space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold text-strong">Câu hỏi và trả lời</h2>
+        </div>
+        {data.transcript.length === 0 && <p className="card p-10 text-center text-slate-400">Ứng viên chưa trả lời câu nào.</p>}
+        <ol className="card divide-y divide-edge overflow-hidden">
+          {data.transcript.map((t) => t.speaker === "agent" ? (
+            <li key={t.transcript_id} className="bg-panelLight border-l-4 border-l-accent px-5 py-4 font-medium text-strong">
+              <span className="sr-only">Câu hỏi: </span><span className="whitespace-pre-wrap">{t.content}</span>
+            </li>
+          ) : (
+            <li key={t.transcript_id} className="grid gap-x-8 gap-y-4 px-5 py-5 lg:grid-cols-[minmax(0,1fr)_17rem]">
+              <div className="space-y-3">
+                <p className="max-w-prose whitespace-pre-wrap break-words leading-relaxed">{t.content || <i className="text-slate-400">
+                  {signals.get(t.transcript_id)?.silence_seconds != null ? "Có tiếng nhưng không chép được lời." : "Không có câu trả lời."}
+                </i>}</p>
+                {t.injection_flag && <p className="text-danger-light">Bị gắn cờ: {flagReason(t.injection_reason)}</p>}
+                {t.audio_id && <audio controls preload="metadata" src={getAudioUrl(t.audio_id)} className="h-9 w-full max-w-sm" />}
               </div>
-            </div>
-          )}
+              <TurnScore flagged={t.injection_flag} evaluation={evaluations.get(t.transcript_id)} confidence={confidence[t.transcript_id]} signal={signals.get(t.transcript_id)} />
+            </li>
+          ))}
+        </ol>
+      </section>
 
-          {/* Phân tách chi tiết bước sàng lọc */}
-          {explain.screening_breakdown && (
-            <div className="pt-2 border-t border-edge/60 text-[11px] font-mono text-slate-400 flex flex-wrap gap-4">
-              <span>Hạng sàng lọc: #{explain.screening_breakdown.rank ?? "—"}</span>
-              <span>SBERT Doc: {formatNum(explain.screening_breakdown.s_cv_sbert)}</span>
-              <span>Greedy Match: {formatNum(explain.screening_breakdown.s_cv_greedy)}</span>
-              <span>TF-IDF Baseline: {formatNum(explain.screening_breakdown.s_cv_tfidf)}</span>
-              <span>Keyword ATS: {formatNum(explain.screening_breakdown.s_cv_keyword)}</span>
-            </div>
+      {explain && (
+        <section className="card space-y-4 p-6">
+          <h2 className="text-lg font-semibold text-strong">Cơ sở chấm CV</h2>
+          {skills.length > 0 ? (
+            <ul className="flex flex-wrap gap-2">
+              {skills.slice(0, 20).map((s, i) => (
+                <li key={i} className="badge bg-accent-muted text-accent-light">
+                  {s.jd_skill}{s.cv_skill.toLowerCase() !== s.jd_skill.toLowerCase() && ` (CV ghi: ${s.cv_skill})`} {percent(s.similarity)}
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-slate-400">Chưa tìm thấy kỹ năng phù hợp trong kết quả đối chiếu CV.</p>}
+          {parts && (
+            <dl className="flex flex-wrap gap-x-8 gap-y-3 border-t border-edge pt-4">
+              {([["Hạng CV", parts.rank ?? "–"], ["Nội dung (SBERT)", score(parts.s_cv_sbert)], ["Kỹ năng (Greedy)", score(parts.s_cv_greedy)],
+                ["TF-IDF", score(parts.s_cv_tfidf)], ["Từ khóa", score(parts.s_cv_keyword)]] as const).map(([label, value]) => (
+                <div key={label}><dt className="text-xs text-slate-400">{label}</dt><dd className="font-medium tabular-nums text-strong">{value}</dd></div>
+              ))}
+            </dl>
           )}
+          <details className="text-slate-300">
+            <summary className="link">Cách tính điểm</summary>
+            <p className="mt-2 max-w-prose leading-relaxed">{explain.rationale}</p>
+          </details>
         </section>
       )}
 
-      {/* Grid: Transcript & Turn-by-Turn Evaluations */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Transcript turns */}
-        <section className="rounded-lg border border-edge bg-panel overflow-hidden shadow-sm flex flex-col">
-          <div className="px-5 py-3 border-b border-edge flex items-center justify-between bg-ink/30">
-            <span className="text-xs font-semibold text-white">
-              Biên bản Vấn đáp (Transcript — {data.transcript.length} lượt)
-            </span>
-            <span className="text-[10px] font-mono text-slate-400">CHRONOLOGICAL</span>
-          </div>
-
-          <div className="divide-y divide-edge max-h-96 overflow-y-auto">
-            {data.transcript.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500">Chưa có lượt vấn đáp nào.</div>
-            ) : (
-              data.transcript.map((t) => (
-                <div key={t.transcript_id} className="p-3.5 space-y-1 hover:bg-panelLight/20 transition-colors">
-                  <div className="flex items-center justify-between text-[10px] font-mono">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`font-semibold ${
-                          t.speaker === "agent" ? "text-accent-light" : "text-teal-light"
-                        }`}
-                      >
-                        {t.speaker === "agent" ? "INTERVIEWER" : "CANDIDATE"}
-                      </span>
-                      <span className="text-slate-500">#{t.turn_index}</span>
-                      {t.audio_id && (
-                        <span className="badge bg-teal-muted border border-teal/30 text-teal-light text-[9px]">
-                          VOICE
-                        </span>
-                      )}
-                    </div>
-
-                    {t.injection_flag && (
-                      <span className="badge bg-danger-muted border border-danger/40 text-danger-light">
-                        FLAGGED: {t.injection_reason || "INJECTION"}
-                      </span>
-                    )}
-                  </div>
-
-                  <div
-                    className={`text-xs whitespace-pre-wrap leading-relaxed ${
-                      t.injection_flag ? "text-danger-light/90" : "text-slate-200"
-                    }`}
-                  >
-                    {t.content}
-                  </div>
-
-                  {confidence[t.transcript_id] && (
-                    <div className="text-xs text-slate-300">
-                      Độ tự tin trong video (thử nghiệm): {confidenceLabel(confidence[t.transcript_id])}
-                      <p className="text-slate-400">Chỉ phản ánh biểu hiện trong lượt này. Không tính vào điểm tuyển dụng. Câu trả lời dài thường bị chấm thấp hơn.</p>
-                    </div>
-                  )}
-                  {t.audio_id && (
-                    <div className="pt-1.5">
-                      <audio
-                        controls
-                        preload="metadata"
-                        src={getAudioUrl(t.audio_id)}
-                        className="w-full h-8 max-w-sm"
-                      />
-                    </div>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-
-        {/* Evaluations per turn */}
-        <section className="rounded-lg border border-edge bg-panel overflow-hidden shadow-sm flex flex-col">
-          <div className="px-5 py-3 border-b border-edge flex items-center justify-between bg-ink/30">
-            <span className="text-xs font-semibold text-white">
-              Đánh giá Tiêu chí Tác tử (Evaluations — {data.evaluations.length} lượt)
-            </span>
-            <span className="text-[10px] font-mono text-slate-400">4 CRITERIA</span>
-          </div>
-
-          <div className="divide-y divide-edge max-h-96 overflow-y-auto">
-            {data.evaluations.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500">Chưa có lượt đánh giá nào.</div>
-            ) : (
-              data.evaluations.map((e) => {
-                const matchedTurn = e.transcript_id
-                  ? transcriptById.get(e.transcript_id)
-                  : undefined;
-                if (e.transcript_id) turnEvalCounter += 1;
-                const evalOrder = turnEvalCounter;
-                return (
-                <div key={e.evaluation_id} className="p-3.5 space-y-2 hover:bg-panelLight/20 transition-colors">
-                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                    <div className="flex items-center gap-2 min-w-0">
-                      {e.transcript_id ? (
-                        <>
-                          <span className="badge bg-accent/20 border border-accent/40 text-accent-light text-[10px] font-mono shrink-0">
-                            Câu #{evalOrder}
-                            {matchedTurn ? ` · Lượt #${matchedTurn.turn_index}` : ""}
-                          </span>
-                          <span className="text-slate-400 text-[11px] font-sans truncate">
-                            Đánh giá theo lượt
-                          </span>
-                        </>
-                      ) : (
-                        <span className="badge bg-teal-muted border border-teal/30 text-teal-light text-[10px] font-mono">
-                          Tổng kết phiên
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-teal-light font-bold shrink-0">
-                      S_Int: {e.s_interview != null ? e.s_interview.toFixed(3) : "—"}
-                    </span>
-                  </div>
-
-                  {matchedTurn?.content && (
-                    <div className="text-[11px] text-slate-300 bg-ink/50 border border-edge/40 rounded px-2.5 py-1.5 truncate" title={matchedTurn.content}>
-                      <span className="text-slate-500 font-mono mr-1.5">Trả lời:</span>
-                      {matchedTurn.content}
-                    </div>
-                  )}
-
-                  {e.relevance != null && (
-                    <div className="grid grid-cols-4 gap-1.5 text-[10px] font-mono text-center">
-                      <div className="bg-ink/60 p-1 rounded border border-edge/40">
-                        <span className="text-slate-500 block text-[9px]">Liên quan</span>
-                        <span className="text-slate-200">{e.relevance.toFixed(2)}</span>
-                      </div>
-                      <div className="bg-ink/60 p-1 rounded border border-edge/40">
-                        <span className="text-slate-500 block text-[9px]">Đầy đủ</span>
-                        <span className="text-slate-200">{e.completeness?.toFixed(2) ?? "—"}</span>
-                      </div>
-                      <div className="bg-ink/60 p-1 rounded border border-edge/40">
-                        <span className="text-slate-500 block text-[9px]">Mạch lạc</span>
-                        <span className="text-slate-200">{e.coherence?.toFixed(2) ?? "—"}</span>
-                      </div>
-                      <div className="bg-ink/60 p-1 rounded border border-edge/40">
-                        <span className="text-slate-500 block text-[9px]">Chính xác</span>
-                        <span className="text-slate-200">{e.accuracy?.toFixed(2) ?? "—"}</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {e.rationale && (
-                    <div className="text-[11px] text-slate-400 italic bg-ink/30 p-2 rounded">
-                      "{String(e.rationale)}"
-                    </div>
-                  )}
-                </div>
-                );
-              })
-            )}
-          </div>
-        </section>
-      </div>
-
-      {/* Audit Log Card */}
-      {data.audit && data.audit.length > 0 && (
-        <section className="rounded-lg border border-edge bg-panel overflow-hidden shadow-sm">
-          <div className="px-5 py-3 border-b border-edge flex items-center justify-between bg-ink/30">
-            <span className="text-xs font-semibold text-white">
-              Nhật ký Kiểm định Hệ thống (System Audit Log — {data.audit.length} bản ghi)
-            </span>
-            <span className="font-mono text-[10px] text-slate-400">IMMUTABLE LOG</span>
-          </div>
-
-          <div className="divide-y divide-edge max-h-48 overflow-y-auto">
+      {data.audit?.length > 0 && (
+        <details className="card p-6">
+          <summary className="font-medium text-strong">Nhật ký thao tác ({data.audit.length})</summary>
+          <ul className="mt-4 space-y-2 text-xs">
             {data.audit.map((a, i) => (
-              <div
-                key={i}
-                className="px-5 py-2.5 text-[11px] font-mono text-slate-400 flex items-center justify-between gap-4"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="text-slate-500 text-[10px]">{a.created_at}</span>
-                  <span className="badge bg-panelLight border border-edge text-slate-300">
-                    {a.actor}
-                  </span>
-                  <span className="text-slate-200 font-medium">{a.action}</span>
-                </div>
-                {a.payload && (
-                  <span className="text-[10px] text-slate-500 truncate max-w-sm">
-                    {JSON.stringify(a.payload)}
-                  </span>
-                )}
-              </div>
+              <li key={i} className="grid gap-x-4 sm:grid-cols-[10rem_7rem_minmax(0,1fr)]">
+                <span className="tabular-nums text-slate-400">{a.created_at}</span>
+                <span>{a.actor}</span>
+                <span className="break-words"><b className="font-medium text-strong">{ACTIONS[a.action] ?? a.action}</b> {a.payload && JSON.stringify(a.payload)}</span>
+              </li>
             ))}
-          </div>
-        </section>
+          </ul>
+        </details>
       )}
     </div>
   );
 }
 
-function formatNum(x: any) {
-  return x == null ? "—" : Number(x).toFixed(3);
+function Override({ sessionId, onSaved, onClose }: { sessionId: string; onSaved: (f: FusionResult) => void; onClose: () => void }) {
+  const [value, setValue] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      onSaved(await overrideScore(sessionId, parseFloat(value), reason));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Không lưu được điểm.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Sửa điểm tổng" onClose={onClose}>
+      <form onSubmit={save} className="space-y-4">
+        {err && <Notice error>{err}</Notice>}
+        <Field label="Điểm mới (0 đến 1)">
+          <input className="inp" type="number" step="0.001" min="0" max="1" required value={value} onChange={(e) => setValue(e.target.value)} />
+        </Field>
+        <Field label="Lý do"><textarea className="inp" rows={3} required value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        <p className="text-slate-400">Báo cáo vẫn giữ điểm gốc, người sửa và lý do.</p>
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="btn-ghost">Hủy</button>
+          <button disabled={busy} className="btn-primary">{busy ? "Đang lưu…" : "Lưu điểm mới"}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function TurnScore({ evaluation: e, confidence, flagged, signal }: {
+  flagged: boolean; evaluation?: Evaluation; confidence?: VideoScore; signal?: AnswerSignal;
+}) {
+  return (
+    <div className="space-y-3">
+      {e && <>
+        <p className="text-slate-400">Điểm nội dung <b className="ml-1 text-base font-semibold tabular-nums text-strong">{score(e.s_interview)}</b></p>
+        {e.relevance != null && (
+          <dl className="space-y-1.5 text-xs text-slate-400">
+            {([["Liên quan", e.relevance], ["Đầy đủ", e.completeness], ["Mạch lạc", e.coherence], ["Chính xác", e.accuracy]] as const).map(([label, value]) => (
+              <div key={label} className="grid grid-cols-[4.5rem_1fr_2rem] items-center gap-2">
+                <dt>{label}</dt>
+                <dd className="contents">
+                  <span className="h-1.5 overflow-hidden rounded-full bg-edge" aria-hidden="true">
+                    <span className="block h-full bg-amber" style={{ width: percent(value ?? 0) }} />
+                  </span>
+                  <span className="text-right tabular-nums text-strong">{value?.toFixed(2) ?? "–"}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {e.rationale && !flagged && <p className="break-words text-xs text-slate-400">{answerNote(String(e.rationale))}</p>}
+      </>}
+      {confidence && (
+        <div className="border-t border-edge pt-3 text-xs text-slate-300">
+          <p>Độ tự tin: {confidenceLabel(confidence)}</p>
+          <details className="mt-1">
+            <summary className="link">Thông tin về độ tự tin</summary>
+            <p className="mt-2 leading-relaxed">
+              Chưa xác minh liệu điểm cao hơn có phản ánh mức độ tự tin cao hơn hay không.
+              Câu trả lời dài thường bị chấm thấp hơn.
+            </p>
+          </details>
+        </div>
+      )}
+      {signal && (
+        <p className="border-t border-edge pt-3 text-xs text-slate-300">
+          {[signal.silence_seconds != null && `Thời gian trước khi nói: ${Math.round(signal.silence_seconds)} giây`,
+            `Rời cửa sổ phỏng vấn: ${signal.away} lần`,
+            signal.restarts > 0 && "Ghi lại: 1 lần"].filter(Boolean).join(" · ")}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function confidenceLabel(row: VideoScore) {
   if (row.status === "pending") return "Đang chờ chấm sau phỏng vấn…";
   if (row.status !== "ready" || row.score == null) return "Không có kết quả";
   const level = row.score >= 1.5 ? "Cao tương đối" : "Thấp tương đối";
-  return `${level} (${row.score.toLocaleString("vi-VN")}/3) · chưa xác minh chiều nhãn`;
+  return `${level} (${row.score.toLocaleString("vi-VN")}/3) · Thử nghiệm`;
 }

@@ -10,7 +10,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app import db, main
+from backend.app import auth, db, main
 
 
 def make_session():
@@ -33,18 +33,24 @@ def room(tmp_path, monkeypatch):
     with db.get_conn() as conn:
         conn.executescript(Path("backend/app/db/schema.sql").read_text())
     sid = make_session()
+    with db.get_conn() as conn:
+        token = auth.create_link(conn, sid)["token"]
     monkeypatch.setitem(main._ENGINES, sid, {
         "lock": asyncio.Lock(), "mode": "video", "state": {"transcript": [{"speaker": "agent"}]}})
     monkeypatch.setattr(main.STTService, "available", lambda self: True)
     monkeypatch.setattr(main.STTService, "transcribe", lambda *args: "An answer")
     with TestClient(main.app) as client:
+        assert client.post(f"/api/v1/candidate/{token}/contact",
+                           json={"email": "test@example.org", "phone": "0912345678"}).status_code == 200
         yield client, sid
     assert not list((tmp_path / "temp").glob("turn-*"))
 
 
 def send(room, body, question=1):
     client, sid = room
-    return client.post(f"/api/v1/interview/{sid}/video?question={question}", content=body,
+    with db.get_conn() as conn:
+        token = conn.execute("SELECT token FROM interview_links WHERE session_id=?", (sid,)).fetchone()[0]
+    return client.post(f"/api/v1/candidate/{token}/video?question={question}", content=body,
                        headers={"Content-Type": "video/webm"})
 
 
@@ -68,15 +74,13 @@ def test_video_turn(room, monkeypatch):
     assert response.status_code == 200, response.text
     assert calls == [(sid, "An answer", None)]
     result = client.get(f"/api/v1/interview/{sid}/confidence").json()
-    assert result == [{"transcript_id": response.json()["transcript_id"],
-                       "status": "unavailable", "score": None}]
     with db.get_conn() as conn:
+        tid = conn.execute("SELECT transcript_id FROM transcripts WHERE speaker='candidate'").fetchone()[0]
+        assert result == [{"transcript_id": tid, "status": "unavailable", "score": None}]
         assert not conn.execute("SELECT * FROM audio_recordings").fetchall()
 
 
-def test_silence(room, monkeypatch):
-    monkeypatch.setattr(main.STTService, "transcribe", lambda *args: "")
-    assert send(room, clip()).json()["answer_result"] is None
+def test_missing_speech_recognition(room, monkeypatch):
     monkeypatch.setattr(main.STTService, "available", lambda self: False)
     assert send(room, clip()).status_code == 503
 
@@ -130,7 +134,7 @@ def test_question_is_answered_once(room, monkeypatch):
     with ThreadPoolExecutor(2) as pool:
         codes = sorted(r.status_code for r in pool.map(lambda _: send(room, body), range(2)))
     assert codes == [200, 409]
-    assert send(room, body).status_code == 409
+    assert send(room, body).status_code == 410
     assert candidate_rows(sid) == 1
 
 
@@ -223,14 +227,14 @@ def test_videos_are_scored_only_after_the_interview(room, monkeypatch, tmp_path)
     fake_model(monkeypatch, f"open({str(ran)!r}, 'a').write('x'); print(2)")
     _, sid = room
     real_session(monkeypatch, sid)["state"]["max_questions"] = 2
-    first = send(room, clip()).json()
-    assert first["answer_result"]["done"] is False
+    assert send(room, clip()).json()["done"] is False
     time.sleep(1)
-    assert results(room) == {first["transcript_id"]: ("pending", None)}
-    assert media.held_path(first["transcript_id"]).exists() and not ran.exists()
-    last = send(room, clip(), question=2).json()
-    assert last["answer_result"]["done"] is True
-    for tid in (first["transcript_id"], last["transcript_id"]):
+    (first, state), = results(room).items()
+    assert state == ("pending", None)
+    assert media.held_path(first).exists() and not ran.exists()
+    assert send(room, clip(), question=2).json()["done"] is True
+    last, = results(room).keys() - {first}
+    for tid in (first, last):
         assert wait_result(room, tid) == ("ready", 2)
         assert wait_gone(media.held_path(tid).parent)
     assert ran.read_text() == "xx"
@@ -246,7 +250,6 @@ def test_each_mode_accepts_only_its_own_answers(room, monkeypatch):
     assert client.post(f"{base}/audio", **spoken).status_code == 400
     sess["mode"] = "voice"
     assert client.post(f"{base}/answer", **typed).status_code == 400
-    assert send(room, clip()).status_code == 400
     assert candidate_rows(sid) == 0
     assert client.post(f"{base}/audio", **spoken).status_code == 200
 
@@ -447,3 +450,114 @@ def test_missing_database_does_not_block_startup(tmp_path, monkeypatch):
     monkeypatch.setenv("HR_VIDEO_TEMP", str(tmp_path / "temp"))
     with TestClient(main.app):
         pass
+
+
+# --- Hai phút cho mỗi câu ----------------------------------------------------
+def candidate(room):
+    client, sid = room
+    with db.get_conn() as conn:
+        token = conn.execute("SELECT token FROM interview_links WHERE session_id=?", (sid,)).fetchone()[0]
+    base = f"/api/v1/candidate/{token}"
+    return lambda method, path="": getattr(client, method)(base + path)
+
+
+def rewind(sid, seconds):
+    with db.get_conn() as conn:
+        conn.execute("UPDATE answer_clocks SET started_at=started_at-? WHERE session_id=?", (seconds, sid))
+
+
+def two_questions(room, monkeypatch):
+    client, sid = room
+    real_session(monkeypatch, sid)["state"]["max_questions"] = 2
+    with db.get_conn() as conn:
+        db.insert_transcript(conn, sid, 0, "agent", "Tell me about SQL?")
+    return candidate(room), sid
+
+
+def signals(room):
+    client, sid = room
+    return [(s["silence_seconds"], s["away"], s["restarts"])
+            for s in client.get(f"/api/v1/evaluations/{sid}").json()["signals"]]
+
+
+def test_question_is_hidden_until_the_candidate_opens_it(room, monkeypatch):
+    call, sid = two_questions(room, monkeypatch)
+    seen = call("get").json()
+    assert (seen["question"], seen["opened"], seen["transcript"]) == (1, False, [])
+    assert call("get", "/question/1/speech").status_code == 409
+    assert call("post", "/question/1/start").status_code == 409
+    assert call("post", "/question/2/open").status_code == 409
+    assert call("post", "/question/1/open").json() == {"content": "Tell me about SQL?", "expired": False}
+    seen = call("get").json()
+    assert seen["opened"] and seen["transcript"][0]["content"] == "Tell me about SQL?"
+
+    spoken = []
+    monkeypatch.setattr(main._tts, "speak", spoken.append)
+    answer = send(room, clip()).json()
+    assert answer == {"text": "An answer", "done": False}
+    nxt = main._ENGINES[sid]["state"]["next_question"]
+    assert spoken == [nxt]  # giọng đọc đã sẵn sàng trước khi nút hiện ra
+    seen = call("get").json()
+    assert (seen["question"], seen["opened"]) == (2, False) and nxt not in str(seen)
+    assert call("post", "/question/2/open").json()["content"] == nxt
+
+
+def test_reload_restarts_the_clock_once(room, monkeypatch):
+    call, sid = two_questions(room, monkeypatch)
+    start = lambda: call("post", "/question/1/start").json()["remaining"]
+    call("post", "/question/1/open")
+    assert start() > 119
+    rewind(sid, 50)
+    assert start() > 119
+    rewind(sid, 50)
+    call("post", "/question/1/open")
+    assert 68 < start() < 71
+    assert call("post", "/question/1/skip").status_code == 425
+    rewind(sid, 80)
+    assert start() == 0
+    assert call("post", "/question/1/open").json()["expired"] is True
+    assert call("post", "/question/1/skip?away=3").json() == {"text": "", "done": False}
+    assert call("post", "/question/1/skip").status_code == 409
+    assert signals(room) == [(None, 3, 1)]
+
+
+def test_clock_runs_even_if_the_browser_never_reports_the_end_of_reading(room, monkeypatch):
+    call, sid = two_questions(room, monkeypatch)
+    call("post", "/question/1/open")
+    rewind(sid, 90 + 60)
+    call("post", "/question/1/start")
+    with db.get_conn() as conn:
+        assert conn.execute("SELECT restarts FROM answer_clocks").fetchone()[0] == 1
+
+
+def test_no_answer_scores_zero_without_a_flag(room, monkeypatch):
+    call, sid = two_questions(room, monkeypatch)
+    call("post", "/question/1/open")
+    monkeypatch.setattr(main.STTService, "transcribe", lambda *args: "")
+    assert send(room, clip()).json() == {"text": "", "done": False}
+    data = room[0].get(f"/api/v1/evaluations/{sid}").json()
+    assert [e["s_interview"] for e in data["evaluations"]] == [0]
+    assert not any(t["injection_flag"] for t in data["transcript"])
+    assert signals(room) == [(None, 0, 0)]
+    assert results(room) == {}
+
+
+def test_thinking_time_is_reported_and_cut_before_scoring(room, monkeypatch, tmp_path):
+    import numpy as np
+    from backend.app.inference import confidence, interview_video as media
+    call, sid = two_questions(room, monkeypatch)
+    monkeypatch.setattr("backend.app.agents.confidence_worker.available", lambda: True)
+    monkeypatch.setattr(media, "speech_start", lambda signal: 2.3)
+    call("post", "/question/1/open")
+    assert send(room, clip(4)).status_code == 200
+    assert signals(room) == [(2.3, 0, 0)]
+    (tid, state), = results(room).items()
+    path = media.held_path(tid)
+    assert state == ("pending", None)
+    assert abs(len(np.fromfile(path.with_suffix(".pcm"), "<i2")) / 16000 - 2) < .1
+
+    import av
+    assert len(confidence.frames(str(path))) == 32
+    with av.open(str(path), format="matroska") as video:
+        times = [f.time for f in video.decode(video=0)]
+    assert times[confidence.first_frame(str(path), times)] == 2

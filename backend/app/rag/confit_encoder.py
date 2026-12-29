@@ -27,6 +27,8 @@ from typing import List, Optional, Union
 
 import numpy as np
 
+from backend.app.rag.model_lock import exclusive_load
+
 CV_TEMPLATE = "Resume Content: section text_resume:\n{text}\n"
 JD_TEMPLATE = "Job Information: section text_job:\n{text}\n"
 CV_MAX_TOKENS = 2000
@@ -61,6 +63,7 @@ class ConfitEncoder:
     def revision_pinned(self) -> bool:
         return bool(re.fullmatch(r"[0-9a-f]{40}", self.revision or ""))
 
+    @exclusive_load
     def load(self) -> "ConfitEncoder":
         if self._model is not None:
             return self
