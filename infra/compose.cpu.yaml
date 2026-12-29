@@ -1,0 +1,13 @@
+# Dự phòng khi Docker chưa dùng được GPU NVIDIA: mọi phần chạy CPU, không có điểm độ tự tin (E2 cần CUDA).
+# docker compose -f infra/compose.full.yaml -f infra/compose.cpu.yaml up -d
+services:
+  models:
+    image: fongg15/hrsystem-backend:v1.0.1
+    deploy: !reset null
+  ollama:
+    deploy: !reset null
+  backend:
+    image: fongg15/hrsystem-backend:v1.0.1
+    deploy: !reset null
+    environment:
+      CONFIDENCE_DIR: ""

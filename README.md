@@ -2,6 +2,8 @@
 
 Mở được end-to-end trong **3 lệnh** (backend + frontend + ollama).
 
+> **Chạy bằng Docker trên máy mới:** `docker compose -f infra/compose.full.yaml up -d`, rồi mở http://localhost:3000. Yêu cầu và cách lấy mật khẩu: [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ---
 
 ## ⚙️ Yêu cầu trước (chỉ làm 1 lần)

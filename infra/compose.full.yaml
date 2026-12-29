@@ -1,0 +1,105 @@
+# docker compose -f infra/compose.full.yaml up -d
+name: hrsystem-full
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+x-backend: &backend
+  <<: *gpu
+  image: fongg15/hrsystem-backend:v1.0.1-gpu
+
+services:
+  models:
+    <<: *backend
+    command: ["python", "/app/prepare_models.py"]
+    environment:
+      HF_HUB_DISABLE_XET: "1"
+      HF_HUB_DOWNLOAD_TIMEOUT: "180"
+    volumes:
+      - hf_cache:/opt/hf
+      - ./prepare_models.py:/app/prepare_models.py:ro
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  ollama:
+    <<: *gpu
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      MODEL: ${HR_LLM_MODEL:-gemma3:4b}
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ['ollama show "$$MODEL" >/dev/null 2>&1 || ollama pull "$$MODEL"']
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    <<: *backend
+    environment:
+      HR_ADMIN_PASSWORD: ${HR_ADMIN_PASSWORD:-}
+      HR_DEMO: ${HR_DEMO:-0}
+      HR_RANKER: confit-v2
+      HR_CONFIT_MODEL: /opt/hf/hr-v1/confit
+      NEURAL_CE_PATH: /opt/hf/hr-v1/checkpoints/ce_doan_seed13
+      FSEGNN_PJF_MODEL_PATH: /opt/hf/hr-v1/checkpoints/fsegnn_pjf.pt
+      CONFIDENCE_DIR: /opt/hf/hr-v1/checkpoints/confidence-e2-v1
+      CONFIDENCE_BASE: /opt/hf/hr-v1/qwen
+      HR_VIDEO_TEMP: /app/data/video-temp
+      HR_WHISPER_DEVICE: cpu
+      HF_HUB_OFFLINE: "1"
+      HR_LLM_PROVIDER: ollama
+      HR_LLM_MODEL: ${HR_LLM_MODEL:-gemma3:4b}
+      OLLAMA_HOST: http://ollama:11434
+    volumes:
+      - hr_data:/app/data
+      - hf_cache:/opt/hf
+    depends_on:
+      models:
+        condition: service_completed_successfully
+      ollama-pull:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  frontend:
+    image: fongg15/hrsystem-frontend:v1.0.0
+    restart: unless-stopped
+
+  gateway:
+    image: caddy:2-alpine
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-3000}:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTPS_PORT:-3443}:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  hr_data:
+  hf_cache:
+  ollama_models:
