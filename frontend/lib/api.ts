@@ -159,12 +159,10 @@ function _audioExt(blob: Blob): string {
 
 export async function transcribeAudio(
   sessionId: string,
-  blob: Blob,
-  language?: string
+  blob: Blob
 ): Promise<{ text: string }> {
   const fd = new FormData();
   fd.append("file", blob, `voice.${_audioExt(blob)}`);
-  if (language && language !== "auto") fd.append("language", language);
   const res = await fetch(`${BASE}/interview/${sessionId}/transcribe`, {
     method: "POST",
     body: fd,
@@ -178,7 +176,6 @@ export async function submitAudio(
   sessionId: string,
   blob: Blob,
   durationMs?: number,
-  language?: string,
   text?: string
 ): Promise<{
   text: string;
@@ -191,7 +188,6 @@ export async function submitAudio(
   fd.append("file", blob, `answer.${_audioExt(blob)}`);
   if (text && text.trim()) fd.append("text", text.trim());
   if (durationMs != null) fd.append("duration_ms", String(Math.round(durationMs)));
-  if (language && language !== "auto") fd.append("language", language);
   const res = await fetch(`${BASE}/interview/${sessionId}/audio`,
     { method: "POST", body: fd });
   if (res.status === 501) throw new Error("STT offline");
@@ -315,8 +311,8 @@ export interface VideoScore {
 export const getConfidence = (session: string) =>
   req<VideoScore[]>(`/interview/${session}/confidence`);
 
-export const submitVideo = (session: string, clip: Blob, language: string, question: number) =>
+export const submitVideo = (session: string, clip: Blob, question: number) =>
   req<{text: string; answer_result: AnswerResult | null}>(
-    `/interview/${session}/video?question=${question}${language === "auto" ? "" : "&language=" + language}`,
+    `/interview/${session}/video?question=${question}`,
     {method: "POST", headers: {"Content-Type": "video/webm"}, body: clip}
   );

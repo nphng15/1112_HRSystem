@@ -799,7 +799,6 @@ async def submit_answer(session_id: str, body: AnswerIn):
 async def transcribe_audio_only(
     session_id: str,
     file: UploadFile = File(...),
-    language: Optional[str] = Form(None),
 ):
     """Chỉ phiên âm voice -> text để ứng viên xem và chỉnh sửa trước khi bấm Gửi."""
     _session_or_404(session_id)
@@ -808,7 +807,7 @@ async def transcribe_audio_only(
     audio = await file.read()
     if not audio:
         raise HTTPException(400, "empty audio file")
-    text = await run_in_threadpool(_stt.transcribe, audio, 16000, language, None)
+    text = await run_in_threadpool(_stt.transcribe, audio)
     return {"text": text}
 
 
@@ -818,7 +817,6 @@ async def submit_audio(
     file: UploadFile = File(...),
     text: Optional[str] = Form(None),
     duration_ms: Optional[int] = Form(None),
-    language: Optional[str] = Form(None),
 ):
     """
     Nhận file voice raw (+ tùy chọn transcript `text` ứng viên đã kiểm tra/chỉnh sửa).
@@ -837,7 +835,7 @@ async def submit_audio(
     if not final_text:
         if not _stt.available():
             raise HTTPException(501, "STT backend unavailable (faster-whisper/model missing)")
-        final_text = await run_in_threadpool(_stt.transcribe, audio, 16000, language, None)
+        final_text = await run_in_threadpool(_stt.transcribe, audio)
 
     if not final_text.strip():
         return {"text": "", "audio_id": None, "transcript_id": None,
@@ -855,14 +853,11 @@ async def submit_audio(
 
 
 @app.post("/api/v1/interview/{session_id}/video")
-async def submit_video(session_id: str, request: Request, question: int,
-                       language: Optional[str] = None):
+async def submit_video(session_id: str, request: Request, question: int):
     """`question`: số câu hỏi ứng viên đang thấy. Lệch với phiên -> 409, không chấm lại."""
     sess = _session_or_404(session_id)
     if sess.get("mode") != "video":
         raise HTTPException(400, "Phiên này không dùng chế độ Video.")
-    if language not in (None, "en", "vi"):
-        raise HTTPException(422, "Ngôn ngữ không hỗ trợ.")
 
     def require_current():
         state = sess["state"]
@@ -878,7 +873,7 @@ async def submit_video(session_id: str, request: Request, question: int,
         signal = await run_in_threadpool(interview_video.decode, path)
         if not await run_in_threadpool(_stt.available):
             raise HTTPException(503, "Chưa bật nhận diện giọng nói.")
-        text = await run_in_threadpool(_stt.transcribe, signal, 16000, language, None)
+        text = await run_in_threadpool(_stt.transcribe, signal)
         if not text.strip():
             return {"text": "", "transcript_id": None, "answer_result": None}
         async with sess["lock"]:

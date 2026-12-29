@@ -52,7 +52,6 @@ export default function InterviewRoomPage() {
   const analyserRef = useRef<AnalyserNode | null>(null);
   const [waveAmps, setWaveAmps] = useState<number[]>([]);
   const [recSeconds, setRecSeconds] = useState<number>(0);
-  const [sttLang, setSttLang] = useState<"en" | "vi" | "auto">("en");
   const [transcribing, setTranscribing] = useState(false);
   const [pendingAudio, setPendingAudio] = useState<{
     blob: Blob;
@@ -147,7 +146,6 @@ export default function InterviewRoomPage() {
           session_id,
           audioToSend.blob,
           audioToSend.durationMs,
-          sttLang,
           text
         );
         if (r.audio_id) {
@@ -172,7 +170,7 @@ export default function InterviewRoomPage() {
       setErr(e.message);
     }
     setSending(false);
-  }, [input, sending, transcribing, done, session_id, typingStart, pasted, pendingAudio, sttLang, clearPendingAudio]);
+  }, [input, sending, transcribing, done, session_id, typingStart, pasted, pendingAudio, clearPendingAudio]);
 
   // Xử lý phản hồi từ Agent Engine
   function handleResult(r: AnswerResult & { anti_cheat?: any }) {
@@ -265,7 +263,7 @@ export default function InterviewRoomPage() {
         setErr("");
         setInput("");
         try {
-          const r = await transcribeAudio(session_id, blob, sttLang);
+          const r = await transcribeAudio(session_id, blob);
           const transcript = (r.text || "").trim();
           if (!transcript) {
             setErr("Không nhận diện được giọng nói — vui lòng bấm Nói lại.");
@@ -447,7 +445,6 @@ export default function InterviewRoomPage() {
             <div className="space-y-3">
               <VideoAnswer
                 sessionId={session_id}
-                language={sttLang}
                 question={qCount}
                 voice={voice}
                 onStale={loadSession}
@@ -458,18 +455,6 @@ export default function InterviewRoomPage() {
                   handleResult(result);
                 }}
               />
-              <label className="flex items-center gap-2 text-[11px] text-slate-400">
-                Ngôn ngữ bạn nói
-                <select
-                  value={sttLang}
-                  onChange={(e) => setSttLang(e.target.value as any)}
-                  className="h-8 px-1.5 rounded-md border border-edge bg-ink text-slate-200 focus:outline-none focus:border-accent"
-                >
-                  <option value="en">Tiếng Anh</option>
-                  <option value="vi">Tiếng Việt</option>
-                  <option value="auto">Tự nhận diện</option>
-                </select>
-              </label>
             </div>
           ) : isVoiceMode ? (
             <div className="space-y-3">
@@ -538,19 +523,6 @@ export default function InterviewRoomPage() {
               )}
 
               <div className="flex items-center gap-2.5">
-                <select
-                  aria-label="Ngôn ngữ nhận diện giọng nói"
-                  value={sttLang}
-                  onChange={(e) => setSttLang(e.target.value as any)}
-                  disabled={micRequest || recording || sending || transcribing}
-                  className="h-10 w-16 px-1.5 rounded-md border border-edge bg-ink text-slate-200 text-[11px] font-mono shrink-0 focus:outline-none focus:border-accent"
-                  title="Ngôn ngữ STT (Whisper)"
-                >
-                  <option value="en">EN</option>
-                  <option value="vi">VI</option>
-                  <option value="auto">Auto</option>
-                </select>
-
                 <button
                   type="button"
                   onClick={toggleMic}

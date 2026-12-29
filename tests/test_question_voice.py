@@ -4,16 +4,18 @@ import types
 import wave
 from pathlib import Path
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import db, main
 from backend.app.inference import tts_service
+from backend.app.inference.stt_service import STTService
 
 
 @pytest.fixture
 def piper(tmp_path, monkeypatch):
-    """Piper replaced by a recorder, with both default voices installed."""
+    """Piper replaced by a recorder, with the voice installed."""
     spoken = []
 
     class Voice:
@@ -31,9 +33,7 @@ def piper(tmp_path, monkeypatch):
 
     monkeypatch.setitem(sys.modules, "piper_tts", types.SimpleNamespace(PiperVoice=Voice))
     monkeypatch.setenv("HR_TTS_DIR", str(tmp_path))
-    for name in tts_service.VOICES.values():
-        (tmp_path / f"{name}.onnx").touch()
-        (tmp_path / f"{name}.onnx.json").touch()
+    (tmp_path / f"{tts_service.VOICE}.onnx").touch()
     return spoken
 
 
@@ -47,20 +47,20 @@ def interview(tmp_path, monkeypatch):
         sid = db.create_session(conn, db.create_candidate(conn), db.create_job(conn, "j", "d"), "video")
         db.insert_transcript(conn, sid, 0, "agent", "Tell me about SQL.")
         db.insert_transcript(conn, sid, 1, "candidate", "Private answer")
-        db.insert_transcript(conn, sid, 2, "agent", "Bạn đã dùng Python thế nào?")
+        db.insert_transcript(conn, sid, 2, "agent", "How do you use Python?")
     with TestClient(main.app) as client:
         yield lambda number, session=sid: client.get(
             f"/api/v1/interview/{session}/question/{number}/speech")
 
 
-def test_questions_are_read_in_their_own_language(interview, piper):
+def test_each_question_is_read(interview, piper):
     for number in (1, 2):
         response = interview(number)
         assert response.status_code == 200
         assert response.headers["content-type"] == "audio/wav"
         assert wave.open(io.BytesIO(response.content)).getnframes() == 100
     assert piper == [("en_US-ljspeech-medium", "Tell me about SQL."),
-                     ("vi_VN-vais1000-medium", "Bạn đã dùng Python thế nào?")]
+                     ("en_US-ljspeech-medium", "How do you use Python?")]
 
 
 def test_only_questions_of_the_session_can_be_read(interview, piper):
@@ -76,18 +76,22 @@ def test_replaying_does_not_synthesize_again(interview, piper):
 
 
 def test_missing_voice_or_library_keeps_the_text_interview(interview, piper, tmp_path, monkeypatch, caplog):
-    (tmp_path / "vi_VN-vais1000-medium.onnx").unlink()
+    with monkeypatch.context() as patch:
+        patch.setitem(sys.modules, "piper_tts", None)
+        assert interview(1).status_code == 503
+    (tmp_path / "en_US-ljspeech-medium.onnx").unlink()
     assert interview(2).status_code == 503
-    assert "vi_VN-vais1000-medium" in caplog.text
-    monkeypatch.setitem(sys.modules, "piper_tts", None)
-    assert interview(1).status_code == 503
+    assert "missing voice" in caplog.text
 
 
-@pytest.mark.parametrize("text,voice", [
-    ("Walk me through your résumé.", "en"), ("Is a naïve approach enough?", "en"),
-    ("Vì sao bạn chọn SQL?", "vi"), ("Bạn làm gì?", "vi")])
-def test_language(text, voice):
-    assert tts_service.language(text) == voice
+def test_answers_are_transcribed_as_english(monkeypatch):
+    monkeypatch.setenv("HR_WHISPER_LANG", "vi")  # biến cũ, không còn tác dụng
+    used = []
+    stt = STTService(device="cpu")
+    stt._model = types.SimpleNamespace(transcribe=lambda source, **options: (
+        used.append(options["language"]) or [types.SimpleNamespace(text="An answer")], None))
+    assert stt.transcribe(np.ones(16000, dtype=np.float32)) == "An answer"
+    assert used == ["en"]
 
 
 def test_symbols_are_not_read_aloud(interview, piper):

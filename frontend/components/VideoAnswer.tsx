@@ -9,7 +9,6 @@ import type { AnswerResult } from "@/lib/types";
 type Phase = "idle" | "request" | "preview" | "record" | "review" | "send";
 type Props = {
   sessionId: string;
-  language: string;
   question: number;
   voice: QuestionVoice;
   onCheckDevice: () => void;
@@ -19,7 +18,7 @@ type Props = {
 
 const limit = 50 * 1024 * 1024;
 
-export default function VideoAnswer({sessionId, language, question, voice, onCheckDevice, onAnswer, onStale}: Props) {
+export default function VideoAnswer({sessionId, question, voice, onCheckDevice, onAnswer, onStale}: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
   const [seconds, setSeconds] = useState(0);
@@ -146,7 +145,7 @@ export default function VideoAnswer({sessionId, language, question, voice, onChe
     setPhase("send");
     setError("");
     try {
-      const result = await submitVideo(sessionId, clip.current, language, target.current);
+      const result = await submitVideo(sessionId, clip.current, target.current);
       if (id !== generation.current) return;
       if (!result.answer_result) return reset("Không nhận diện được lời nói. Vui lòng ghi lại.");
       reset();
