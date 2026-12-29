@@ -1,8 +1,11 @@
 
+import logging
 import os
 from typing import List, Union
 
 import numpy as np
+
+from backend.app.rag.model_lock import exclusive_load
 
 DEFAULT_MODEL = os.environ.get("HR_EMBED_MODEL", "all-MiniLM-L6-v2")
 
@@ -17,6 +20,7 @@ class Embedder:
         self._hasher = None
 
     # ------------------------------------------------------------------ load
+    @exclusive_load
     def _load_sbert(self) -> bool:
         """Thử nạp sentence-transformers. Trả False nếu môi trường thiếu."""
         if self._model is not None:
@@ -27,6 +31,7 @@ class Embedder:
             self._backend = "sbert"
             return True
         except Exception:
+            logging.getLogger(__name__).exception("Không nạp được SBERT, chuyển sang hashing")
             self._model = None
             return False
 
