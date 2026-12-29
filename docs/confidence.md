@@ -23,6 +23,18 @@ Dùng môi trường Python của backend. Bản dưới đây trùng với lầ
 
 Cần FFmpeg và ffprobe trên PATH, DB đã khởi tạo và faster-whisper hoạt động. Nếu bỏ CONFIDENCE_BASE, Qwen/Qwen3-VL-2B-Instruct cần có trong cache Hugging Face. Thiếu CONFIDENCE_DIR sẽ tắt chấm điểm. Khởi chạy frontend như README, dùng Chrome trên localhost hoặc HTTPS.
 
-Chọn camera và micro, xem trước, ghi rồi gửi hoặc hủy. Mỗi lượt tối đa 180 giây, 50 MiB, WebM. Chỉ chế độ video mới xóa cả hình và tiếng sau xử lý. Chế độ ghi âm cũ vẫn lưu audio. Transcript và kết quả tồn tại trong DB. Tác vụ chạy tuần tự, giới hạn 2 lượt chờ, timeout 300 giây mỗi lượt. Khi lỗi hoặc restart, lượt chưa chấm sẽ báo không có kết quả; nguyên nhân nằm trong log backend, dòng "Confidence unavailable". Nếu gửi video bị lỗi, giao diện giữ clip để gửi lại và server từ chối câu trả lời trùng. Next.js proxy chờ tối đa 10 phút; nếu đặt thêm reverse proxy, tăng timeout tương ứng. Docker image hiện tại chưa có FFmpeg và GPU nên chưa chạy được chế độ này. Chạy một backend duy nhất với thư mục tạm riêng, không bật reload.
+Chọn camera và micro, xem trước, ghi rồi gửi hoặc hủy. Mỗi lượt tối đa 180 giây, 50 MiB, WebM. Chế độ ghi âm cũ vẫn lưu audio và chưa chấm độ tự tin. Transcript và kết quả tồn tại trong DB.
+
+Trước câu trả lời đầu tiên, giao diện mời ứng viên thử micro và camera; đoạn thử không gửi lên server. Mức giọng nói phù hợp là từ -33 đến -22 dBFS, bằng khoảng của 90% clip train RecruitView. Bước thử và lúc quay video đều tắt tự chỉnh âm lượng của trình duyệt, vì eGeMAPS nhạy với âm lượng.
+
+### Luồng chấm
+
+1. Trong phỏng vấn, mỗi video được chép lời, Inspector kiểm tra prompt injection, rồi video được giữ trong HR_VIDEO_TEMP/held-<transcript_id>. Mặc định là ~/.hrsystem/video-temp.
+2. Khi phiên chuyển sang completed, backend yêu cầu Ollama và Whisper nhả VRAM, rồi InspectorAgent.assess_confidence chấm lần lượt từng video, timeout 300 giây mỗi video. Whisper và Ollama tự nạp lại khi có người dùng tiếp.
+3. Kết quả được lưu trước, sau đó video bị xóa.
+
+Restart không làm mất video đang chờ: backend chấm tiếp khi khởi động lại. Video của phiên bỏ dở bị xóa sau 24 giờ (kiểm tra mỗi 10 phút, chỉ khi backend đang chạy) và lượt đó báo không có kết quả. Nguyên nhân lỗi nằm trong log backend, dòng "Confidence unavailable". Nếu một phiên khác đang phỏng vấn trong lúc chấm, Whisper và Ollama sẽ nạp lại và có thể làm E2 thiếu VRAM trên card nhỏ.
+
+ Nếu gửi video bị lỗi, giao diện giữ clip để gửi lại và server từ chối câu trả lời trùng. Next.js proxy chờ tối đa 10 phút; nếu đặt thêm reverse proxy, tăng timeout tương ứng. Docker image hiện tại chưa có FFmpeg và GPU nên chưa chạy được chế độ này. Chạy một backend duy nhất với thư mục tạm riêng, không bật reload.
 
 Kiểm tra bằng một video thử có lời nói: xem transcript, chờ điểm trong báo cáo, đối chiếu ID của lượt và kiểm tra thư mục tạm đã trống. Giá trị từ 1,5 trên thang 0–3 thuộc nhóm cao tương đối. Chấm độc lập với điểm phỏng vấn và cảnh báo gian lận. Khi tắt model, kiểm tra lại luồng trả lời và trạng thái không có kết quả.

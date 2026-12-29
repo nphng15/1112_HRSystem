@@ -3,6 +3,9 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
+import threading
 
 import numpy as np
 
@@ -106,6 +109,50 @@ def score(path: str, transcript: str) -> float:
     return fuse(visual_level(root, path, transcript), level)
 
 
+TIMEOUT = 300
+_guard = threading.Lock()
+_process = None
+
+
+def command(path):
+    return [sys.executable, "-m", "backend.app.inference.confidence", path]
+
+
+def run(path: str, transcript: str) -> float:
+    """Score one clip in a fresh process, so its GPU memory and deadline are enforceable."""
+    global _process
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [
+        str(Path(__file__).resolve().parents[3]), env.get("PYTHONPATH")]))
+    with _guard:
+        process = _process = subprocess.Popen(
+            command(path), env=env, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        # The transcript goes through stdin: argv is visible to other users.
+        out, err = process.communicate(transcript.encode("utf-8"), timeout=TIMEOUT)
+    except BaseException:
+        process.kill()
+        process.communicate()
+        raise
+    finally:
+        with _guard:
+            _process = None
+    if process.returncode:
+        # The last traceback line names the cause without echoing the prompt.
+        lines = err.decode("utf-8", "replace").strip().splitlines() or ["no output"]
+        raise RuntimeError(f"exit {process.returncode}: {lines[-1][:300]}")
+    value = float(out.strip().splitlines()[-1])
+    if value not in (0, .5, 1, 1.5, 2, 2.5, 3):
+        raise ValueError("score out of range")
+    return value
+
+
+def kill():
+    with _guard:
+        if _process is not None:
+            _process.kill()
+
+
 if __name__ == "__main__":
-    import sys
     print(score(sys.argv[1], sys.stdin.buffer.read().decode("utf-8")))

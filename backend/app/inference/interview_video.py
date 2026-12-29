@@ -25,9 +25,25 @@ def new_path():
     return Path(tempfile.mkdtemp(prefix="turn-", dir=root)) / "answer.webm"
 
 
+def held_path(transcript_id):
+    return temp_root() / f"held-{transcript_id}" / "answer.webm"
+
+
+def hold(path, transcript_id):
+    """Keep a clip until the interview ends, under a name that survives restarts."""
+    target = held_path(transcript_id)
+    path.parent.rename(target.parent)
+    return target
+
+
+def held():
+    return {p.parent.name.removeprefix("held-"): p
+            for p in temp_root().glob("held-*/answer.webm")}
+
+
 def cleanup(path):
     folder = Path(path).parent
-    if folder.parent != temp_root() or not folder.name.startswith("turn-"):
+    if folder.parent != temp_root() or not folder.name.startswith(("turn-", "held-")):
         log.error("Refused to delete an unexpected video folder")
         return
     try:

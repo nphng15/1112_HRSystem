@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { submitVideo } from "@/lib/api";
+import { answerAudio, answerVideo } from "@/lib/media";
 import type { AnswerResult } from "@/lib/types";
 
 type Phase = "idle" | "request" | "preview" | "record" | "review" | "send";
@@ -72,10 +73,7 @@ export default function VideoAnswer({sessionId, language, question, onBusy, onAn
         reset("Trình duyệt chưa hỗ trợ WebM. Bạn có thể dùng Chrome hoặc chỉ thu âm.");
         return;
       }
-      const media = await navigator.mediaDevices.getUserMedia({
-        video: {width: {ideal: 640, max: 1280}, height: {ideal: 480, max: 720}, frameRate: {max: 24}},
-        audio: true,
-      });
+      const media = await navigator.mediaDevices.getUserMedia({audio: answerAudio, video: answerVideo});
       if (generation.current !== id) {
         media.getTracks().forEach(t => t.stop());
         return;
@@ -165,7 +163,7 @@ export default function VideoAnswer({sessionId, language, question, onBusy, onAn
       {phase === "idle" && (
         <div className="flex flex-wrap items-center gap-3">
           <button className="btn-primary text-xs" onClick={open}>Bật camera và micro</button>
-          <p className="flex-1 min-w-[200px]">Tùy chọn để thử nghiệm đánh giá độ tự tin. Khi gửi, hệ thống lưu bản chép lời và kết quả, xóa hình và tiếng sau xử lý. Bạn có thể chỉ thu âm.</p>
+          <p className="flex-1 min-w-[200px]">Tùy chọn để thử nghiệm đánh giá độ tự tin. Khi gửi, hệ thống lưu bản chép lời, giữ tạm video đến khi phỏng vấn xong để chấm rồi xóa. Phiên bỏ dở thì video bị xóa sau 24 giờ. Bạn có thể chỉ thu âm.</p>
         </div>
       )}
       <video ref={preview} className={phase === "preview" || phase === "record" ? "h-40 rounded" : "hidden"} muted autoPlay playsInline />

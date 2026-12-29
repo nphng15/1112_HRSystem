@@ -40,6 +40,7 @@ const { execFileSync } = require("node:child_process");
       const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
       window.tracks = [];
       navigator.mediaDevices.getUserMedia = async opts => {
+        window.asked = opts;
         if (window.deny) throw new DOMException("denied","NotAllowedError");
         const s = await get(opts);
         window.tracks.push(...s.getTracks());
@@ -71,6 +72,8 @@ const { execFileSync } = require("node:child_process");
     await open();
     await button("Bắt đầu ghi").click();
     await page.getByText(/Đang ghi: 1 s/).waitFor();
+    assert.equal(await page.evaluate(() => window.asked.audio.autoGainControl), false,
+      "Chrome's automatic gain moves speech outside the level the voice model was trained on");
     await button("Dừng ghi hình").click();
     await stopped();
     await button("Gửi video").click();

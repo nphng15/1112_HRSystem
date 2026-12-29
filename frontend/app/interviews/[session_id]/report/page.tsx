@@ -45,7 +45,8 @@ export default function ReportPage() {
         setConfidence(Object.fromEntries(rows.map(row => [row.transcript_id, row])));
         if (rows.some(row => row.status === "pending")) timer = window.setTimeout(update, 3000);
       } catch {
-        if (active) setConfidence({});
+        // Giữ kết quả đang có: chấm sau phỏng vấn mất vài phút, một lần lỗi mạng là bình thường.
+        if (active) timer = window.setTimeout(update, 10000);
       }
     }
     update();
@@ -545,7 +546,7 @@ function formatNum(x: any) {
 }
 
 function confidenceLabel(row: VideoScore) {
-  if (row.status === "pending") return "Đang xử lý…";
+  if (row.status === "pending") return "Đang chờ chấm sau phỏng vấn…";
   if (row.status !== "ready" || row.score == null) return "Không có kết quả";
   return (row.score >= 1.5 ? "Cao tương đối" : "Thấp tương đối") + " (" + row.score.toLocaleString("vi-VN") + "/3)";
 }

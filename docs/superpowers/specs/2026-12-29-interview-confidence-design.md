@@ -20,3 +20,7 @@ Báo cáo thử nghiệm hiển thị trạng thái và kết quả theo lượt
 - [ ] Push nhánh feature/interview-confidence, không đưa dữ liệu phỏng vấn, khóa hay trọng số lên Git; không merge main.
 
 Người triển khai chọn tên API, thư viện giải mã, cấu trúc bảng và cách cập nhật trạng thái theo quy ước sẵn có.
+
+## Cập nhật 29/12: chấm sau phỏng vấn
+
+Người dùng chọn chấm sau khi phiên kết thúc thay vì ngay sau mỗi câu. Hàng đợi trong RAM được thay bằng trạng thái trong DB cộng video giữ tạm theo transcript_id, nên restart không mất kết quả. Thêm bước thử micro và camera trước câu trả lời đầu tiên. Cách vận hành hiện tại nằm trong docs/confidence.md.

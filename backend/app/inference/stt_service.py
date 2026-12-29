@@ -1,3 +1,4 @@
+import gc
 import io
 import os
 import numpy as np
@@ -54,8 +55,14 @@ class STTService:
             return False
 
     def available(self) -> bool:
-        """True nếu faster-whisper + model load được."""
-        return self._load()
+        """True nếu faster-whisper + model load được (kể cả khi đang tạm nhả VRAM)."""
+        return self._backend is not None or self._load()
+
+    def unload(self) -> None:
+        """Nhả VRAM khi không phỏng vấn; lần phiên âm sau tự nạp lại."""
+        if self.device == "cuda":
+            self._model = None
+            gc.collect()
 
     @property
     def backend(self):
@@ -98,6 +105,8 @@ class STTService:
         language: Optional[str] = None,
         initial_prompt: Optional[str] = None,
     ) -> str:
+        self._load()
+        model = self._model  # unload() có thể chạy song song
         lang = language if language is not None else self.language
         if lang in ("", "auto"):
             lang = None
@@ -110,14 +119,14 @@ class STTService:
         }
         if initial_prompt:
             kwargs["initial_prompt"] = initial_prompt[:400]
-        segments, _info = self._model.transcribe(source, **kwargs)
+        segments, _info = model.transcribe(source, **kwargs)
         text = " ".join(seg.text.strip() for seg in segments).strip()
         if not text:
             # Fallback tắt vad_filter cho các đoạn nói ngắn / âm lượng nhỏ
             if hasattr(source, "seek"):
                 source.seek(0)
             kwargs["vad_filter"] = False
-            segments, _info = self._model.transcribe(source, **kwargs)
+            segments, _info = model.transcribe(source, **kwargs)
             text = " ".join(seg.text.strip() for seg in segments).strip()
         return text
 

@@ -236,6 +236,11 @@ class LLM:
         except Exception:
             return ""
 
+    def unload(self) -> None:
+        """Yêu cầu Ollama nhả model khỏi VRAM; lần chat sau tự nạp lại."""
+        if self.provider == "ollama" and self._client is not None:
+            self._client.generate(model=self.model, prompt="", keep_alive=0)
+
     # ------------------------------------------------------------- json utils
     @staticmethod
     def parse_json(text: str) -> Optional[dict]:

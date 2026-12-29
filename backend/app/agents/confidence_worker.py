@@ -1,58 +1,55 @@
-"""Inspector side task: keep scores isolated from interview and hiring decisions."""
-from concurrent.futures import ThreadPoolExecutor
+"""Inspector side task: score interview videos once their interview has ended.
+
+SQLite says which answers are owed a result and the clip waits in held-<transcript_id>.
+Nothing lives only in memory, so a restart resumes where it stopped. Scores stay
+isolated from interview and hiring decisions.
+"""
 import logging
-import os
-from pathlib import Path
 import sqlite3
 import subprocess
-import sys
 import threading
 import time
 
 from backend.app import db
-from backend.app.inference import interview_video as media
+from backend.app.agents.inspector import InspectorAgent
+from backend.app.inference import confidence, interview_video as media
 from backend.app.inference.confidence import available
 
-ROOT = Path(__file__).resolve().parents[3]
-TIMEOUT = 300
+HOLD_SECONDS = 24 * 3600  # an unfinished interview keeps its videos this long
+SWEEP_SECONDS = 600
+RETRY_SECONDS = 30
 log = logging.getLogger(__name__)
 
-pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="confidence")
-slots = threading.BoundedSemaphore(3)
-active = set()  # transcript IDs whose result is still owed by this process
-_guard = threading.Lock()
-_process = None
-_stopping = False
+_guard = threading.Lock()  # a clip and its database row change together
+_wake = threading.Event()
+_stopping = threading.Event()
+_thread = None
+
+
+def free_gpu():
+    """Replaced by the API: release the interview models before E2 is loaded."""
 
 
 def start():
-    global pool, slots, _stopping
-    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="confidence")
-    slots = threading.BoundedSemaphore(3)
-    _stopping = False
-    try:
-        recover()
-    except sqlite3.Error:
-        # The interview itself must still start when the database is not ready.
-        log.exception("Could not recover confidence results")
+    global _thread
+    for folder in media.temp_root().glob("turn-*"):
+        media.cleanup(folder / "answer.webm")  # uploads cut off by the last shutdown
+    _stopping.clear()
+    _thread = threading.Thread(target=_loop, name="confidence", daemon=True)
+    _thread.start()
 
 
 def stop():
-    """Drop queued jobs and kill the running model instead of waiting for it."""
-    global _stopping
-    with _guard:
-        _stopping = True
-        if _process is not None:
-            _process.kill()
-    pool.shutdown(wait=True, cancel_futures=True)
+    """Kill the running model. Its clip stays and is scored after the next start."""
+    _stopping.set()
+    _wake.set()
+    while _thread is not None and _thread.is_alive():
+        confidence.kill()
+        _thread.join(.1)
 
 
-def recover():
-    for folder in media.temp_root().glob("turn-*"):
-        media.cleanup(folder / "answer.webm")
-    with db.get_conn() as conn:
-        db.ensure_confidence(conn)
-        conn.execute("UPDATE video_confidence SET status='unavailable' WHERE status='pending'")
+def wake():
+    _wake.set()
 
 
 def record(session_id, transcript_id, status, score=None, attempts=2):
@@ -68,93 +65,93 @@ def record(session_id, transcript_id, status, score=None, attempts=2):
                 """, (status, score, transcript_id, session_id))
             return
         except sqlite3.OperationalError:
-            if not left or _stopping:
+            if not left or _stopping.is_set():
                 raise
             time.sleep(.5)
 
 
-def finish(session_id, transcript_id, score=None, attempts=24):
-    try:
-        record(session_id, transcript_id, "unavailable" if score is None else "ready",
-               score, attempts)
-    except Exception:
-        log.exception("Could not save a confidence result")
-    finally:
-        active.discard(transcript_id)
-
-
-def command(path):
-    return [sys.executable, "-m", "backend.app.inference.confidence", path]
-
-
-def run_model(path, text):
-    """A fresh process makes the GPU deadline enforceable. No transcript in argv."""
-    global _process
-    env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(ROOT), env.get("PYTHONPATH")]))
-    with _guard:
-        if _stopping:
-            raise RuntimeError("server is stopping")
-        process = _process = subprocess.Popen(
-            command(path), env=env, stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    try:
-        out, err = process.communicate(text.encode("utf-8"), timeout=TIMEOUT)
-    except BaseException:
-        process.kill()
-        process.communicate()
-        raise
-    finally:
-        with _guard:
-            _process = None
-    if process.returncode:
-        # The last traceback line names the cause without echoing the prompt.
-        lines = err.decode("utf-8", "replace").strip().splitlines() or ["no output"]
-        raise RuntimeError(f"exit {process.returncode}: {lines[-1][:300]}")
-    value = float(out.strip().splitlines()[-1])
-    if value not in (0, .5, 1, 1.5, 2, 2.5, 3):
-        raise ValueError("score out of range")
-    return value
-
-
-def run_job(session_id, transcript_id, path, text):
-    score = None
-    try:
-        score = run_model(path, text)
-    except subprocess.TimeoutExpired:
-        log.warning("Confidence unavailable: model exceeded %s seconds", TIMEOUT)
-    except Exception as exc:
-        log.warning("Confidence unavailable: %s: %s", type(exc).__name__, exc)
-    finally:
-        media.cleanup(path)
-        finish(session_id, transcript_id, score)
-
-
-def enqueue(session_id: str, transcript_id: str, path: str, text: str) -> None:
+def hold(session_id, transcript_id, path) -> None:
     """Takes ownership of the clip and never raises. May wait for SQLite."""
-    gate = slots
-    if not available() or not gate.acquire(blocking=False):
-        media.cleanup(path)
-        finish(session_id, transcript_id, attempts=2)
-        return
-    active.add(transcript_id)
+    status = "pending" if available() else "unavailable"
     try:
-        try:
-            record(session_id, transcript_id, "pending")
-        except sqlite3.Error:
-            log.warning("Could not save the pending state; scoring continues")
-        job = pool.submit(run_job, session_id, transcript_id, path, text)
+        with _guard:
+            if status == "pending":
+                path = media.hold(path, transcript_id)
+            record(session_id, transcript_id, status)
     except Exception:
-        log.exception("Failed to queue confidence assessment")
-        gate.release()
+        log.exception("Could not keep a video for confidence scoring")
+        status = "unavailable"
+    if status != "pending":
         media.cleanup(path)
-        finish(session_id, transcript_id, attempts=2)
-        return
 
-    def done(job):
-        gate.release()
-        if job.cancelled():
-            media.cleanup(path)
-            finish(session_id, transcript_id, attempts=1)
 
-    job.add_done_callback(done)
+def _next_job():
+    """Drop videos nobody will score, then return the oldest one that is due."""
+    due, drop = None, []
+    with _guard:
+        held = media.held()
+        with db.get_conn() as conn:
+            db.ensure_confidence(conn)
+            rows = conn.execute("""
+                SELECT v.transcript_id, t.session_id, t.content, s.status
+                FROM video_confidence v
+                JOIN transcripts t ON t.transcript_id=v.transcript_id
+                JOIN interview_sessions s ON s.session_id=t.session_id
+                WHERE v.status='pending' ORDER BY s.ended_at, t.turn_index
+            """).fetchall()
+            waiting = {row["transcript_id"] for row in rows}
+            for row in rows:
+                tid = row["transcript_id"]
+                clip = held.get(tid)
+                if clip and row["status"] == "completed":
+                    due = due or (row["session_id"], tid, clip, row["content"])
+                elif not clip or time.time() - clip.stat().st_mtime > HOLD_SECONDS:
+                    conn.execute("UPDATE video_confidence SET status='unavailable'"
+                                 " WHERE transcript_id=?", (tid,))
+                    if clip:
+                        drop.append(clip)
+        drop += [clip for tid, clip in held.items() if tid not in waiting]
+        for clip in drop:
+            media.cleanup(clip)
+    return due
+
+
+def _score(session_id, transcript_id, clip, text):
+    try:
+        free_gpu()
+    except Exception:
+        log.warning("Could not release the interview models", exc_info=True)
+    value = None
+    try:
+        value = InspectorAgent.assess_confidence(str(clip), text)
+    except Exception as exc:
+        if _stopping.is_set():
+            return
+        if isinstance(exc, subprocess.TimeoutExpired):
+            log.warning("Confidence unavailable: model exceeded %s seconds", confidence.TIMEOUT)
+        else:
+            log.warning("Confidence unavailable: %s: %s", type(exc).__name__, exc)
+    try:
+        record(session_id, transcript_id, "unavailable" if value is None else "ready",
+               value, attempts=24)
+    except Exception:
+        if _stopping.is_set():
+            return
+        log.exception("Could not save a confidence result")
+    media.cleanup(clip)
+
+
+def _loop():
+    while not _stopping.is_set():
+        pause = SWEEP_SECONDS
+        try:
+            job = _next_job()
+            if job:
+                _score(*job)
+                continue
+        except Exception:
+            # The interview itself must still work when the database is not ready.
+            log.warning("Could not look for interview videos", exc_info=True)
+            pause = RETRY_SECONDS
+        _wake.wait(pause)
+        _wake.clear()

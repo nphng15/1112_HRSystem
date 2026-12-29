@@ -102,6 +102,17 @@ _keyword = KeywordBaselineMatcher()
 _llm = LLM()
 _stt = STTService()
 
+
+def _free_gpu():
+    """Card 4 GB không chứa đủ Gemma, Whisper và E2 cùng lúc."""
+    try:
+        _llm.unload()
+    finally:
+        _stt.unload()
+
+
+confidence_worker.free_gpu = _free_gpu
+
 _ENGINES: Dict[str, Dict[str, Any]] = {}
 
 class JobIn(BaseModel):
@@ -826,6 +837,8 @@ async def submit_audio(
         result = await run_in_threadpool(
             _process_answer, session_id, sess, final_text, None, audio, mime_type, duration_ms
         )
+    if result.get("done"):
+        confidence_worker.wake()  # chấm các video của những câu trước
     return {
         "text": final_text,
         "audio_id": result.get("audio_id"),
@@ -873,7 +886,9 @@ async def submit_video(session_id: str, request: Request, question: int,
         tid = result.get("transcript_id")
         if tid:
             submitted = True
-            await run_in_threadpool(confidence_worker.enqueue, session_id, tid, str(path), text)
+            await run_in_threadpool(confidence_worker.hold, session_id, tid, path)
+            if result.get("done"):
+                confidence_worker.wake()
         return {"text": text, "transcript_id": tid, "answer_result": result}
     except asyncio.TimeoutError:
         raise HTTPException(408, "Tải video quá thời gian.")
@@ -884,8 +899,8 @@ async def submit_video(session_id: str, request: Request, question: int,
 
 @app.get("/api/v1/interview/{session_id}/confidence")
 def list_confidence(session_id: str):
-    # Đọc active trước DB: kết quả luôn được ghi trước khi lượt rời active.
-    active = set(confidence_worker.active)
+    # Đọc thư mục trước DB: kết quả luôn được ghi trước khi video bị xóa.
+    held = interview_video.held()
     with dbx.get_conn() as conn:
         dbx.ensure_confidence(conn)
         rows = [dict(row) for row in conn.execute("""
@@ -894,7 +909,7 @@ def list_confidence(session_id: str):
             WHERE t.session_id=? ORDER BY t.turn_index
         """, (session_id,))]
     for row in rows:
-        if row["status"] == "pending" and row["transcript_id"] not in active:
+        if row["status"] == "pending" and row["transcript_id"] not in held:
             row["status"] = "unavailable"
     return rows
 

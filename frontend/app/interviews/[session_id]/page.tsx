@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import type { InterviewSession, AnswerResult } from "@/lib/types";
 
+import DeviceCheck from "@/components/DeviceCheck";
 import VideoAnswer from "@/components/VideoAnswer";
 
 interface ChatMsg {
@@ -60,6 +61,9 @@ export default function InterviewRoomPage() {
   const isVoiceMode = sess?.mode === "voice";
   const [videoBusy, setVideoBusy] = useState(false);
   const [micRequest, setMicRequest] = useState(false);
+  // null: tự hiện khi chưa có câu trả lời nào
+  const [deviceCheck, setDeviceCheck] = useState<boolean | null>(null);
+  const checkingDevice = deviceCheck ?? !msgs.some((m) => m.speaker === "candidate");
 
   const clearPendingAudio = useCallback(() => {
     setPendingAudio((prev) => {
@@ -415,6 +419,8 @@ export default function InterviewRoomPage() {
                 Xem Báo Cáo Đánh Giá Toàn Diện
               </button>
             </div>
+          ) : isVoiceMode && checkingDevice ? (
+            <DeviceCheck onDone={() => setDeviceCheck(false)} />
           ) : isVoiceMode ? (
             <div className="space-y-3">
               {!micRequest && !recording && !sending && !pendingAudio && !transcribing && (
@@ -543,7 +549,15 @@ export default function InterviewRoomPage() {
                   </div>
                 ) : (
                   <span className="text-[11px] text-slate-400">
-                    Phiên phỏng vấn Voice — chỉ trả lời bằng giọng nói (không nhập text).
+                    Phiên phỏng vấn Voice — chỉ trả lời bằng giọng nói (không nhập text).{" "}
+                    <button
+                      type="button"
+                      className="underline"
+                      disabled={videoBusy || micRequest || sending || transcribing || !!pendingAudio}
+                      onClick={() => setDeviceCheck(true)}
+                    >
+                      Thử lại thiết bị
+                    </button>
                   </span>
                 )}
               </div>
