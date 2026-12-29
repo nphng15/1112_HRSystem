@@ -7,6 +7,11 @@ from backend.app.agents.interviewer import InterviewerAgent
 from backend.app.agents.evaluator import EvaluatorAgent
 
 
+def counts_in_score(turn: Turn) -> bool:
+    """Câu sạch được chấm; prompt injection tính 0 điểm; cờ khác không tính điểm."""
+    return not turn.get("injection_flag") or turn.get("flag_type") == "injection"
+
+
 class InterviewEngine:
 
     def __init__(self, llm: Optional[LLM] = None, use_llm: bool = True):
@@ -46,12 +51,13 @@ class InterviewEngine:
             "content": answer,
             "injection_flag": verdict["flag"],
             "injection_reason": verdict["reason"],
+            "flag_type": verdict["type"] if verdict["flag"] else "",
         }
 
         if verdict["flag"]:
             state.setdefault("flags", []).append(verdict["type"])
-            turn["scores"] = {"s_interview": 0.0}
             turn["rationale"] = f"flagged:{verdict['type']} — {verdict['reason']}"
+            turn["scores"] = {"s_interview": 0.0, "rationale": turn["rationale"]}
         else:
             prev_turns = transcript[-3:-1] if len(transcript) >= 2 else []
             prev_ctx = "\n".join(
@@ -71,7 +77,7 @@ class InterviewEngine:
         transcript.append(turn)
 
         scored = [t["scores"].get("s_interview", 0.0) for t in transcript
-                  if t.get("speaker") == "candidate" and not t.get("injection_flag")]
+                  if t.get("speaker") == "candidate" and counts_in_score(t)]
         state["s_interview"] = round(sum(scored) / len(scored), 4) if scored else 0.0
 
         if state.get("question_count", 0) >= state.get("max_questions", 6):

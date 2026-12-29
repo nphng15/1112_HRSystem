@@ -49,7 +49,6 @@ export default function JobsPage() {
 
   async function pick(j: Job) {
     setSel(j);
-    setMsg("");
     try {
       const r = await getScreening(j.job_id);
       setResults(r.results || []);
@@ -189,7 +188,10 @@ export default function JobsPage() {
                   return (
                     <button
                       key={j.job_id}
-                      onClick={() => pick(j)}
+                      onClick={() => {
+                        setMsg("");
+                        pick(j);
+                      }}
                       className={`w-full text-left px-5 py-3 transition-colors flex items-start justify-between gap-3 ${
                         isSelected
                           ? "bg-accent/15 border-l-2 border-accent-light"

@@ -31,7 +31,7 @@ from backend.app.rag.baseline_matching import TFIDFBaselineMatcher
 from backend.app.rag.keyword_baseline import KeywordBaselineMatcher
 from backend.app.rag.fusion import (
     fuse_scores, build_explainability, DISCREPANCY_THRESHOLD_PCT)
-from backend.app.agents.graph import InterviewEngine
+from backend.app.agents.graph import InterviewEngine, counts_in_score
 from backend.app.agents.state import new_state
 from backend.app.agents.llm import LLM
 from backend.app.inference.stt_service import STTService
@@ -754,7 +754,7 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
                     conn, session_id, tid, audio_bytes,
                     mime_type=audio_mime, duration_ms=audio_duration_ms)
                 result["audio_id"] = aid
-            if last_cand.get("scores") and not last_cand.get("injection_flag"):
+            if last_cand.get("scores") and counts_in_score(last_cand):
                 dbx.insert_evaluation(conn, session_id, tid, last_cand["scores"])
 
         nxt = result.get("next_question")
@@ -770,8 +770,7 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
                                    "rationale": "session aggregate"})
         elif result["flagged"]:
             sess["flag_count"] = sess.get("flag_count", 0) + 1
-            ftype = (last_cand or {}).get("injection_reason", "")
-            if "injection" in ftype.lower() or sess["flag_count"] >= 3:
+            if (last_cand or {}).get("flag_type") == "injection" or sess["flag_count"] >= 3:
                 dbx.update_session_status(conn, session_id, "flagged")
             else:
                 dbx.update_session_status(conn, session_id, "active")
@@ -977,6 +976,17 @@ def get_transcript(session_id: str):
         return {"session": sess,
                 "transcript": dbx.list_transcripts(conn, session_id),
                 "evaluations": dbx.list_evaluations(conn, session_id)}
+def _scored_transcript(conn, session_id: str) -> List[Dict[str, Any]]:
+    """Transcript kèm điểm từng câu; câu không được tính điểm thì không có `scores`."""
+    scores = {e["transcript_id"]: {k: e[k] for k in ("relevance", "completeness", "coherence",
+                                                     "accuracy", "s_interview", "rationale")}
+              for e in dbx.list_evaluations(conn, session_id) if e["transcript_id"]}
+    turns = dbx.list_transcripts(conn, session_id)
+    for t in turns:
+        t["scores"] = scores.get(t["transcript_id"])
+    return turns
+
+
 @app.post("/api/v1/fusion/{session_id}")
 def run_fusion(session_id: str, body: FuseIn):
     """Tính S_Final = α·S_CV + β·S_Interview; ghi fusion_results + trả explain JSON."""
@@ -1022,15 +1032,7 @@ def run_fusion(session_id: str, body: FuseIn):
         matched = []
         if scr:
             matched = dbx._json_loads(scr["matched_skills"]) or []
-        turns = dbx.list_transcripts(conn, session_id)
-        if session_id in _ENGINES:
-            state_turns = _ENGINES[session_id]["state"].get("transcript", [])
-            score_map = {t["turn_index"]: t for t in state_turns}
-            for t in turns:
-                src = score_map.get(t["turn_index"])
-                if src:
-                    t["scores"] = src.get("scores")
-                    t["injection_reason"] = src.get("injection_reason")
+        turns = _scored_transcript(conn, session_id)
         explain = build_explainability(fusion, matched_skills=matched,
                                        transcript_turns=turns,
                                        screening_row=dict(scr) if scr else None)
@@ -1046,7 +1048,7 @@ def get_fusion(session_id: str):
         fusion = dbx.get_fusion_for_session(conn, session_id)
         if not fusion:
             raise HTTPException(404, "fusion not computed — POST /fusion/{id} first")
-        turns = dbx.list_transcripts(conn, session_id)
+        turns = _scored_transcript(conn, session_id)
         explain = build_explainability(fusion, transcript_turns=turns)
         return {"session_id": session_id, "fusion": fusion, "explain": explain}
 
