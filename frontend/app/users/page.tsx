@@ -22,7 +22,7 @@ export default function UsersPage() {
       setMsg({ text });
       return true;
     } catch (e) {
-      setMsg({ text: e instanceof Error ? e.message : "Có lỗi xảy ra.", error: true });
+      setMsg({ text: e instanceof Error ? e.message : "Không lưu được, hãy thử lại.", error: true });
       return false;
     }
   }
@@ -36,7 +36,7 @@ export default function UsersPage() {
 
   return (
     <div className="page max-w-4xl">
-      <PageHeader title="Tài khoản" note="HR làm tuyển dụng và phỏng vấn. Admin có thêm quyền quản lý tài khoản, cấu hình model và xóa dữ liệu." />
+      <PageHeader title="Tài khoản" note="HR quản lý vị trí, CV và phỏng vấn. Admin có thêm quyền tạo tài khoản, đổi model và xóa dữ liệu." />
 
       {msg && <Notice error={msg.error} onClose={() => setMsg(null)}>{msg.text}</Notice>}
 

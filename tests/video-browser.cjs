@@ -132,7 +132,7 @@ let confidence = { transcript_id: "a1", status: "unavailable", score: null };
     await button("Bắt đầu câu 1").click();
     await page.getByText("First question?").waitFor();
     await page.getByText(/Đang ghi, còn 1:5\d/).waitFor();
-    await page.getByText(/Không phát được giọng đọc/).waitFor();
+    await page.getByText(/Không phát được tiếng/).waitFor();
     assert.equal(await page.evaluate(() => window.asked.audio.autoGainControl), false,
       "Chrome's automatic gain moves speech outside the level the voice model was trained on");
     if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/recording.png` });
@@ -142,13 +142,13 @@ let confidence = { transcript_id: "a1", status: "unavailable", score: null };
     // A failed upload keeps the answer; there is no preview and no second take.
     failUpload = { status: 500, body: "Internal Server Error" };
     await button("Gửi câu trả lời").click();
-    await page.getByText(/Câu trả lời vẫn được giữ/).waitFor();
+    await page.getByText(/Câu trả lời vẫn còn trên máy bạn/).waitFor();
     await stopped();
     assert.equal(await button("Quay lại câu này").count(), 0);
     failUpload = null;
     delay = 1500;
     await button("Gửi lại").click();
-    await page.getByText("AI đang xử lý câu trả lời của bạn").waitFor();
+    await page.getByText("Đang xử lý câu trả lời").waitFor();
     assert.equal(await button("Câu hỏi tiếp theo").count(), 0, "the next question is not ready yet");
     if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/waiting.png` });
     delay = 0;
@@ -179,7 +179,7 @@ let confidence = { transcript_id: "a1", status: "unavailable", score: null };
     await button("Đồng ý và thử camera, micro").click();
     await button("Nói thử 5 giây").click();
     await page.getByRole("button", { name: /phỏng vấn$/ }).click();
-    await page.getByText("Bạn đang dở câu 2").waitFor();
+    await page.getByText("Bạn đang làm dở câu 2").waitFor();
     await page.getByText("Question number 2?").waitFor();
 
     // Permission that arrives after leaving must not leave the camera on.
@@ -221,7 +221,7 @@ let confidence = { transcript_id: "a1", status: "unavailable", score: null };
     expired = true;
     const started_ = starts;
     await button("Câu hỏi tiếp theo").click();
-    await page.getByText(/đã hoàn tất. Cảm ơn bạn/).waitFor();
+    await page.getByText(/Bạn đã trả lời xong, cảm ơn bạn/).waitFor();
     await page.getByText("(Không có câu trả lời)").waitFor();
     assert.deepEqual([starts, skips, posts], [started_, 1, 5]);
     await stopped();
@@ -230,14 +230,14 @@ let confidence = { transcript_id: "a1", status: "unavailable", score: null };
     // HR sees the result in the report.
     await page.goto(`${base}/demo/report`);
     await page.getByText(/Độ tự tin.*Không có kết quả/).waitFor();
-    await page.getByText(/Câu trả lời dài thường bị chấm thấp hơn/).waitFor();
-    await page.getByText("Im lặng 12 giây trước khi nói, rời trang 2 lần, đã ghi lại từ đầu. Chỉ để tham khảo.").waitFor();
+    await page.getByText(/câu trả lời dài thường bị chấm thấp hơn/).waitFor();
+    await page.getByText("Im lặng 12 giây rồi mới nói. Rời trang 2 lần. Trả lời lại từ đầu một lần.").waitFor();
     await page.getByText("Không có câu trả lời.").waitFor();
     for (const [score, label] of [[0, "Thấp tương đối (0/3)"], [0.5, "Thấp tương đối (0,5/3)"], [1, "Thấp tương đối (1/3)"], [1.5, "Cao tương đối (1,5/3)"],
       [2, "Cao tương đối (2/3)"], [2.5, "Cao tương đối (2,5/3)"], [3, "Cao tương đối (3/3)"]]) {
       confidence = { transcript_id: "a1", status: "ready", score };
       await page.reload();
-      await page.getByText(`${label} · chưa xác minh chiều nhãn`).waitFor();
+      await page.getByText(`${label}, chưa kiểm chứng`).waitFor();
     }
     console.log("PASS: consent, hidden question, automatic recording, retry, wait, resume, broken file, time limit, no answer, hidden scores, camera release, report");
   } finally { await browser.close(); }

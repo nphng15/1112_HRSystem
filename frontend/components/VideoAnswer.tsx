@@ -66,7 +66,7 @@ export default function VideoAnswer({token, question, opened, onCheckDevice, onO
   }
 
   useEffect(() => {
-    const leave = () => reset("Camera đã tắt khi bạn rời trang.");
+    const leave = () => reset("Bạn vừa rời trang nên camera đã tắt.");
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
@@ -181,8 +181,8 @@ export default function VideoAnswer({token, question, opened, onCheckDevice, onO
     } catch (e) {
       if (id !== generation.current || stale(e)) return;
       // Máy chủ không đọc được video này, gửi lại cũng vô ích.
-      if ([413, 415, 422].includes(statusOf(e) ?? 0)) return reset("Video bị lỗi nên không dùng được. Hãy bấm Tiếp tục để ghi lại.");
-      setError(`Không gửi được (${e instanceof Error ? e.message : "lỗi mạng"}). Câu trả lời vẫn được giữ, bạn hãy gửi lại.`);
+      if ([413, 415, 422].includes(statusOf(e) ?? 0)) return reset("Video bị lỗi, hệ thống không đọc được.");
+      setError(`Không gửi được (${e instanceof Error ? e.message : "lỗi mạng"}). Câu trả lời vẫn còn trên máy bạn, hãy bấm Gửi lại.`);
       setPhase("failed");
     }
   }
@@ -192,14 +192,17 @@ export default function VideoAnswer({token, question, opened, onCheckDevice, onO
       {phase === "idle" && !error && (
         <div>
           <p className="text-base font-semibold text-strong">
-            {opened ? `Bạn đang dở câu ${question}` : question > 1 ? "Câu hỏi tiếp theo đã sẵn sàng" : "Câu hỏi đầu tiên đã sẵn sàng"}
+            {opened ? `Bạn đang làm dở câu ${question}` : question > 1 ? "Câu hỏi tiếp theo đã sẵn sàng" : "Câu hỏi đầu tiên đã sẵn sàng"}
           </p>
-          <p>Khi bạn bấm nút, AI đọc câu hỏi rồi camera tự ghi. Bạn có 2 phút để trả lời, hết giờ hệ thống tự gửi.</p>
+          <p>{opened
+            ? "Bạn được trả lời lại từ đầu, nhưng mỗi câu chỉ một lần."
+            : question > 1 ? "Bạn có thể nghỉ một chút. Bấm nút là AI đọc câu hỏi, đọc xong camera ghi ngay."
+            : "AI đọc xong câu hỏi thì camera bắt đầu ghi. Hết 2 phút, hệ thống tự gửi câu trả lời."}</p>
         </div>
       )}
       <video ref={preview} className={live ? "max-h-56 w-full max-w-sm rounded-lg bg-black" : "hidden"} muted autoPlay playsInline />
       {error && <p role="alert" className="text-danger-light">{error}</p>}
-      {phase === "idle" && opened && <p>Mỗi câu chỉ được ghi lại từ đầu một lần. Sau đó đồng hồ không dừng nữa.</p>}
+      {phase === "idle" && error && opened && <p>Bạn được trả lời lại từ đầu, nhưng mỗi câu chỉ một lần.</p>}
       <div className="flex gap-3 items-center flex-wrap" aria-live="polite">
         {phase === "idle" && <>
           <button className="btn-primary" onClick={begin}>
@@ -219,7 +222,7 @@ export default function VideoAnswer({token, question, opened, onCheckDevice, onO
       {phase === "record" && (
         <p className={left <= 15 ? "text-danger-light" : ""}>
           <span role="timer" className="tabular-nums">● Đang ghi, còn {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span>
-          {voice.state === "failed" && ". Không phát được giọng đọc, bạn hãy đọc câu hỏi trên màn hình."}
+          {voice.state === "failed" && ". Không phát được tiếng, bạn đọc câu hỏi trên màn hình nhé."}
         </p>
       )}
     </section>
@@ -238,11 +241,11 @@ function Waiting() {
     <div className="flex w-full items-start gap-4 rounded-lg bg-accent-muted p-5">
       <span className="mt-1 flex text-accent-light"><Spinner /></span>
       <div className="space-y-1">
-        <p className="text-base font-semibold text-strong">AI đang xử lý câu trả lời của bạn</p>
+        <p className="text-base font-semibold text-strong">Đang xử lý câu trả lời</p>
         <p>{seconds < 30
-          ? "Thường mất 15 đến 30 giây. Bạn có thể nghỉ một chút, khi xong sẽ có nút để sang bước tiếp theo."
-          : "Lâu hơn thường lệ một chút, hệ thống vẫn đang chạy. Bạn không cần gửi lại."}</p>
-        <p className="text-slate-400">Vui lòng không đóng hay tải lại trang. <span aria-hidden="true" className="tabular-nums">Đã chờ {seconds} giây.</span></p>
+          ? "Thường mất 15 đến 30 giây. Bạn đừng đóng hay tải lại trang."
+          : "Lần này lâu hơn mọi khi, nhưng hệ thống vẫn đang chạy. Bạn không cần gửi lại."}</p>
+        <p aria-hidden="true" className="tabular-nums text-slate-400">Đã chờ {seconds} giây</p>
       </div>
     </div>
   );

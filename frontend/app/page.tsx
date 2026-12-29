@@ -24,9 +24,9 @@ export default function DashboardPage() {
   const mismatched = sessions.filter((s) => s.is_discrepancy_flag);
   const figures: Array<[string, number, boolean?]> = [
     ["Vị trí đang tuyển", jobs.length],
-    ["Phiên chờ hoàn tất", sessions.length - done.length],
+    ["Chưa phỏng vấn xong", sessions.length - done.length],
     ["Đã phỏng vấn", done.length],
-    ["CV và phỏng vấn lệch nhiều", mismatched.length, mismatched.length > 0],
+    ["Điểm CV và phỏng vấn lệch nhiều", mismatched.length, mismatched.length > 0],
   ];
 
   return (
@@ -71,7 +71,7 @@ export default function DashboardPage() {
                     <span><StatusBadge session={s} /></span>
                     <span className="min-w-0">
                       {s.s_final == null ? <span className="text-xs text-slate-400">Chưa có điểm</span> : <ScoreMix {...s} />}
-                      {s.is_discrepancy_flag && <span className="mt-1 block text-xs text-danger-light">CV và phỏng vấn lệch nhiều</span>}
+                      {s.is_discrepancy_flag && <span className="mt-1 block text-xs text-danger-light">Điểm CV và phỏng vấn lệch nhiều</span>}
                       {s.hr_override_score != null && <span className="mt-1 block text-xs text-slate-400">HR đã sửa điểm</span>}
                     </span>
                     <span className="text-right text-base font-semibold tabular-nums text-strong">{score(final)}</span>

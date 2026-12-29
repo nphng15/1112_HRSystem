@@ -34,7 +34,7 @@ export default function InterviewsPage() {
 
       {loading ? <Loading>Đang tải các phiên phỏng vấn…</Loading> : sessions.length === 0 ? (
         <p className="card p-10 text-center text-slate-400">
-          Chưa có phiên nào. Tạo phiên cho một ứng viên, hệ thống sẽ cấp link riêng để bạn gửi cho họ.
+          Chưa có phiên nào. Bạn tạo phiên cho ứng viên rồi gửi link cho họ.
         </p>
       ) : (
         <ul className="card divide-y divide-edge">
@@ -58,7 +58,7 @@ export default function InterviewsPage() {
                   {s.status === "completed" && <Link href={`/interviews/${s.session_id}/report`} className="btn-primary">Báo cáo</Link>}
                 </div>
               </div>
-              {s.is_discrepancy_flag && <p className="text-danger-light">Điểm CV và điểm phỏng vấn lệch từ 35%. Nên đọc lại câu trả lời.</p>}
+              {s.is_discrepancy_flag && <p className="text-danger-light">Điểm CV và điểm phỏng vấn lệch từ 35% trở lên. Nên đọc lại câu trả lời.</p>}
               {s.mode === "video" && s.status !== "completed" && <CandidateLink session={s} onChange={load} onError={setMsg} />}
             </li>
           ))}
@@ -97,7 +97,7 @@ function CandidateLink({ session, onChange, onError }: {
       await navigator.clipboard.writeText(url);
       setCopied(true);
     } catch {
-      onError("Trình duyệt chặn sao chép. Hãy bấm vào ô link rồi sao chép bằng tay.");
+      onError("Trình duyệt không cho sao chép tự động. Bấm vào ô link rồi nhấn Ctrl+C.");
     }
   }
 

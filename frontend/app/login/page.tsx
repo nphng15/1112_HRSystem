@@ -30,7 +30,7 @@ export default function LoginPage() {
         <div>
           <p className="mb-6 text-lg font-semibold text-accent-light">HRSystem</p>
           <h1 className="text-2xl font-semibold text-strong">Đăng nhập</h1>
-          <p className="text-sm text-slate-400 mt-1">Dành cho HR và Admin. Ứng viên dùng link phỏng vấn được gửi riêng.</p>
+          <p className="text-sm text-slate-400 mt-1">Trang này dành cho HR và Admin. Ứng viên vào phỏng vấn bằng link nhà tuyển dụng gửi.</p>
         </div>
         <label className="block space-y-1 text-sm text-slate-300">
           <span>Tên đăng nhập</span>

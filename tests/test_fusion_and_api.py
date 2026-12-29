@@ -73,7 +73,7 @@ def test_build_explainability():
     assert len(ex["evidence"]["interview_turns"]) == 2
     assert ex["evidence"]["interview_turns"][1]["injection_flag"] is True
     assert ex["screening_breakdown"]["rank"] == 3
-    assert "S_Final" in ex["rationale"]
+    assert ex["rationale"].startswith("Điểm tổng")
 
 
 # --------------------------- main.py (API, TestClient) ---------------------------
@@ -255,9 +255,25 @@ def test_injection_is_flagged_scored_zero_and_explained(client):
         body = response.json()
         assert body["fusion"]["s_interview"] == pytest.approx(mean, abs=1e-3)
         text = body["explain"]["rationale"]
-        assert "2 câu trả lời được tính điểm" in text
-        assert "1 câu prompt injection tính 0 điểm" in text
+        assert "trung bình của 2 câu trả lời" in text
+        assert "1 câu chèn lệnh cho AI tính 0 điểm" in text
         assert "1 câu bị gắn cờ khác không tính điểm" in text
+
+
+def test_downloaded_report_is_readable(client):
+    job = client.post("/api/v1/jobs", json={"title": "DE", "description": "d"}).json()["job_id"]
+    cand = client.post("/api/v1/resumes", files={"file": ("a.txt", b"Spark engineer")},
+                       data={"job_id": job, "full_name": "Test Person"}).json()["candidate_id"]
+    sid = client.post("/api/v1/interview/start", json={"candidate_id": cand, "job_id": job}).json()["session_id"]
+    url = f"/api/v1/evaluations/{sid}/export?fmt=md"
+    text = client.get(url).text
+    assert text.startswith("# Báo cáo phỏng vấn: Test Person") and "Chưa có điểm tổng." in text
+    client.post(f"/api/v1/interview/{sid}/answer", json={"text": "I built a Spark pipeline."})
+    client.post(f"/api/v1/fusion/{sid}", json={})
+    client.post(f"/api/v1/fusion/{sid}/override", json={"score": 0.9, "reason": "Rất hợp"})
+    text = client.get(url).text
+    assert "I built a Spark pipeline." in text and "sửa thành 0.9. Lý do: Rất hợp" in text
+    assert "None" not in text
 
 
 def test_saved_report_keeps_the_matched_skills(client):
@@ -270,5 +286,5 @@ def test_saved_report_keeps_the_matched_skills(client):
     sid = client.post("/api/v1/interview/start", json={"candidate_id": made["candidate_id"], "job_id": job}).json()["session_id"]
     run = client.post(f"/api/v1/fusion/{sid}", json={}).json()["explain"]
     saved = client.get(f"/api/v1/fusion/{sid}").json()["explain"]
-    assert "1 cặp kỹ năng khớp" in saved["rationale"]
+    assert "1 kỹ năng khớp" in saved["rationale"]
     assert saved["evidence"] == run["evidence"] and saved["screening_breakdown"] == run["screening_breakdown"]

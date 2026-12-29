@@ -193,7 +193,7 @@ export default function SettingsPage() {
 
   return (
     <div className="page max-w-4xl">
-      <PageHeader title="Cấu hình model" note="Thay đổi có hiệu lực ngay cho mọi người dùng, không cần khởi động lại." />
+      <PageHeader title="Cấu hình model" note="Bấm lưu là áp dụng ngay cho mọi người dùng." />
 
       <section className="card space-y-5 p-6">
         <div>

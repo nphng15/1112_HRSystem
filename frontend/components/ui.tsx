@@ -55,7 +55,11 @@ export function StatusBadge({ session }: { session: Pick<InterviewSession, "stat
 /** Lý do gắn cờ do bộ lọc ghi bằng tiếng Anh; phần sau dấu hai chấm là câu khớp trong lời ứng viên. */
 export function flagReason(reason?: string | null) {
   if (!reason) return "câu trả lời bất thường";
-  return reason.replace(/^matched injection pattern:?\s*/, "chèn lệnh cho AI ").trim();
+  if (reason === "empty answer") return "bỏ trống câu trả lời";
+  if (reason === "matched evasion pattern") return "né tránh câu hỏi";
+  if (reason === "llm verdict") return "LLM đánh giá là bất thường";
+  return reason.replace(/^matched injection pattern:?\s*/, "chèn lệnh cho AI ")
+    .replace(/^matched gaming pattern:?\s*/, "xin điểm hoặc tìm cách lách chấm điểm ").trim();
 }
 
 type Mix = { s_cv?: number | null; s_interview?: number | null; alpha?: number | null; beta?: number | null };

@@ -8,6 +8,20 @@ import {
 import type { Transcript, Evaluation, FusionResult, Explainability, InterviewSession, AnswerSignal } from "@/lib/types";
 import { Field, Loading, Modal, Notice, PageHeader, ScoreMix, flagReason, personName, score } from "@/components/ui";
 
+const ACTIONS: Record<string, string> = {
+  start_interview: "Tạo phiên", create_link: "Tạo link", revoke_link: "Thu hồi link", anti_cheat: "Đánh dấu cách nhập bất thường",
+  run_fusion: "Tính điểm tổng", override_score: "Sửa điểm tổng",
+};
+
+/** Ghi chú do bộ chấm theo luật để lại; ghi chú của LLM giữ nguyên. */
+function answerNote(text: string) {
+  const rule = text.match(/^heuristic.*: (\d+) words, (\d+) jd-skill hits$/);
+  if (rule) return `Chấm theo luật có sẵn: ${rule[1]} từ, nhắc tới ${rule[2]} kỹ năng của vị trí.`;
+  if (text === "empty answer") return "Không trả lời nên được 0 điểm.";
+  if (text.startsWith("evaluation_unavailable")) return "LLM trả kết quả hỏng nên câu này chưa được chấm.";
+  return text;
+}
+
 const percent = (x: number) => `${Math.round(x * 100)}%`;
 
 export default function ReportPage() {
@@ -91,7 +105,7 @@ export default function ReportPage() {
       {f?.is_discrepancy_flag && (
         <Notice error>Điểm CV và điểm phỏng vấn lệch {f.delta_pct}%, vượt ngưỡng 35%. Hãy đọc lại các câu trả lời trước khi quyết định.</Notice>
       )}
-      {flagged > 0 && <Notice error>{flagged} câu trả lời bị gắn cờ, xem chi tiết ở phần câu hỏi và trả lời.</Notice>}
+      {flagged > 0 && <Notice error>{flagged} câu trả lời bị gắn cờ. Lý do ghi ngay dưới câu trả lời.</Notice>}
 
       {editing && (
         <Override sessionId={session_id} onClose={() => setEditing(false)} onSaved={(fusion) => {
@@ -124,9 +138,10 @@ export default function ReportPage() {
       <section className="space-y-4">
         <div>
           <h2 className="text-lg font-semibold text-strong">Câu hỏi và trả lời</h2>
-          {Object.keys(confidence).length > 0 && (
+          {(Object.keys(confidence).length > 0 || signals.size > 0) && (
             <p className="mt-1 max-w-3xl text-slate-400">
-              Độ tự tin là kết quả thử nghiệm, chỉ phản ánh biểu hiện trong từng video và không tính vào điểm tuyển dụng. Câu trả lời dài thường bị chấm thấp hơn.
+              Điểm tuyển dụng không tính độ tự tin, thời gian im lặng và số lần rời trang. Độ tự tin đang thử nghiệm: chưa kiểm chứng
+              được điểm cao có đúng là tự tin hơn, và câu trả lời dài thường bị chấm thấp hơn.
             </p>
           )}
         </div>
@@ -162,7 +177,7 @@ export default function ReportPage() {
                 </li>
               ))}
             </ul>
-          ) : <p className="text-slate-400">Không tìm thấy kỹ năng nào trong CV khớp với yêu cầu của vị trí.</p>}
+          ) : <p className="text-slate-400">CV không có kỹ năng nào khớp với yêu cầu của vị trí.</p>}
           {parts && (
             <dl className="flex flex-wrap gap-x-8 gap-y-3 border-t border-edge pt-4">
               {([["Hạng CV", parts.rank ?? "–"], ["Nội dung (SBERT)", score(parts.s_cv_sbert)], ["Kỹ năng (Greedy)", score(parts.s_cv_greedy)],
@@ -172,7 +187,7 @@ export default function ReportPage() {
             </dl>
           )}
           <details className="text-slate-300">
-            <summary className="link">Diễn giải cách tính điểm</summary>
+            <summary className="link">Cách tính điểm</summary>
             <p className="mt-2 max-w-prose leading-relaxed">{explain.rationale}</p>
           </details>
         </section>
@@ -186,7 +201,7 @@ export default function ReportPage() {
               <li key={i} className="grid gap-x-4 sm:grid-cols-[10rem_7rem_minmax(0,1fr)]">
                 <span className="tabular-nums text-slate-400">{a.created_at}</span>
                 <span>{a.actor}</span>
-                <span className="break-words"><b className="font-medium text-strong">{a.action}</b> {a.payload && JSON.stringify(a.payload)}</span>
+                <span className="break-words"><b className="font-medium text-strong">{ACTIONS[a.action] ?? a.action}</b> {a.payload && JSON.stringify(a.payload)}</span>
               </li>
             ))}
           </ul>
@@ -253,13 +268,14 @@ function TurnScore({ evaluation: e, confidence, flagged, signal }: {
             ))}
           </dl>
         )}
-        {e.rationale && !flagged && <p className="break-words text-xs text-slate-400">{String(e.rationale)}</p>}
+        {e.rationale && !flagged && <p className="break-words text-xs text-slate-400">{answerNote(String(e.rationale))}</p>}
       </>}
       {confidence && <p className="border-t border-edge pt-3 text-xs text-slate-300">Độ tự tin: {confidenceLabel(confidence)}</p>}
       {signal && (
         <p className="border-t border-edge pt-3 text-xs text-slate-300">
-          {[signal.silence_seconds != null && `Im lặng ${Math.round(signal.silence_seconds)} giây trước khi nói`,
-            `rời trang ${signal.away} lần`, signal.restarts > 0 && "đã ghi lại từ đầu"].filter(Boolean).join(", ")}. Chỉ để tham khảo.
+          {[signal.silence_seconds != null && `Im lặng ${Math.round(signal.silence_seconds)} giây rồi mới nói.`,
+            signal.away > 0 ? `Rời trang ${signal.away} lần.` : "Không rời trang.",
+            signal.restarts > 0 && "Trả lời lại từ đầu một lần."].filter(Boolean).join(" ")}
         </p>
       )}
     </div>
@@ -270,5 +286,5 @@ function confidenceLabel(row: VideoScore) {
   if (row.status === "pending") return "Đang chờ chấm sau phỏng vấn…";
   if (row.status !== "ready" || row.score == null) return "Không có kết quả";
   const level = row.score >= 1.5 ? "Cao tương đối" : "Thấp tương đối";
-  return `${level} (${row.score.toLocaleString("vi-VN")}/3) · chưa xác minh chiều nhãn`;
+  return `${level} (${row.score.toLocaleString("vi-VN")}/3), chưa kiểm chứng`;
 }

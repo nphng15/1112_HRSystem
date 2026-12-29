@@ -176,7 +176,7 @@ export default function InterviewRoomPage() {
   function handleResult(r: AnswerResult & { anti_cheat?: any }) {
     if (r.anti_cheat?.flags?.length) {
       setErr(
-        `Cảnh báo Anti-Cheat: Phát hiện hành vi ${r.anti_cheat.flags.join(", ")} (Tốc độ: ${r.anti_cheat.wpm} wpm)`
+        `Câu trả lời được đánh dấu để HR xem lại: ${r.anti_cheat.flags.map((f: string) => f === "paste" ? "có dán văn bản" : "gõ nhanh bất thường").join(", ")} (${r.anti_cheat.wpm} từ/phút).`
       );
     }
 
@@ -248,7 +248,7 @@ export default function InterviewRoomPage() {
         const mime = rec.mimeType || preferredMime || "audio/webm";
         const blob = new Blob(chunksRef.current, { type: mime });
         if (blob.size === 0) {
-          setErr("Bản ghi âm rỗng — vui lòng nói rõ hơn rồi thử lại.");
+          setErr("Bản ghi không có tiếng. Bạn kiểm tra micro rồi ghi lại.");
           return;
         }
 
@@ -266,12 +266,12 @@ export default function InterviewRoomPage() {
           const r = await transcribeAudio(session_id, blob);
           const transcript = (r.text || "").trim();
           if (!transcript) {
-            setErr("Không nhận diện được giọng nói — vui lòng bấm Nói lại.");
+            setErr("Không nghe ra lời nói. Bạn bấm Nói lại.");
           } else {
             setInput(transcript);
           }
         } catch (e: any) {
-          setErr(e.message === "STT offline" ? "Dịch vụ STT ngoại tuyến — vui lòng kiểm tra Whisper STT." : e.message);
+          setErr(e.message === "STT offline" ? "Máy chủ chưa bật nhận dạng giọng nói (Whisper)." : e.message);
         }
         setTranscribing(false);
       };
@@ -303,7 +303,7 @@ export default function InterviewRoomPage() {
         /* Optional Waveform */
       }
     } catch {
-      setErr("Không thể truy cập Microphone trên thiết bị của bạn.");
+      setErr("Không mở được micro. Kiểm tra quyền truy cập của trình duyệt.");
     } finally {
       setMicRequest(false);
     }
@@ -347,7 +347,7 @@ export default function InterviewRoomPage() {
             <Notice error>Điểm CV và điểm phỏng vấn lệch {fused.fusion.delta_pct}%, vượt ngưỡng 35%. Hãy đọc lại các câu trả lời trong báo cáo.</Notice>
           )}
           {done ? (
-            <p>Phiên đã hoàn tất, điểm tổng đã được tính.</p>
+            <p>Ứng viên đã trả lời xong và có điểm tổng.</p>
           ) : isVideoMode ? (
             <p>
               Ứng viên trả lời phiên này qua link riêng. Lấy link ở{" "}
@@ -362,9 +362,9 @@ export default function InterviewRoomPage() {
                   {transcribing ? (
                     <p role="status" className="flex items-center gap-2"><Spinner /> Đang chép lời…</p>
                   ) : <>
-                    <p className="whitespace-pre-wrap text-strong">{input || "Không nhận diện được lời nói. Hãy bấm Nói lại."}</p>
+                    <p className="whitespace-pre-wrap text-strong">{input || "Không nghe ra lời nói. Bạn bấm Nói lại."}</p>
                     {pendingAudio && <audio controls src={pendingAudio.url} className="h-9 w-full max-w-sm" />}
-                    <p className="text-xs text-slate-400">Bản chép lời không sửa được. Nếu sai, hãy bấm Nói lại.</p>
+                    <p className="text-xs text-slate-400">Bạn không sửa được bản chép lời. Nếu sai, bấm Nói lại.</p>
                     <div className="flex gap-2">
                       <button type="button" onClick={sendText} disabled={sending || !pendingAudio || !input.trim()} className="btn-primary">
                         {sending ? "Đang gửi…" : "Gửi câu trả lời"}
