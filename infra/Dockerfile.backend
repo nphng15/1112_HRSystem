@@ -1,34 +1,55 @@
-# Backend — FastAPI + Module 1/2 (CPU-only, no GPU)
-FROM python:3.12-slim
+# Backend — FastAPI + Module 1/2. Mặc định dùng PyTorch CPU.
+# Build từ thư mục gốc repo: docker build -f infra/Dockerfile.backend .
+FROM python:3.12-slim AS builder
 
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN python -m venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+
+COPY requirements.txt infra/constraints.txt /tmp/
+# Cài torch từ index CPU trước; nếu không, sentence-transformers kéo theo bản CUDA nặng vài GB.
+ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
+RUN pip install torch -c /tmp/constraints.txt --index-url ${TORCH_INDEX_URL} \
+    && pip install -r /tmp/requirements.txt -c /tmp/constraints.txt
+
+# Nạp sẵn model để container chạy được ở nơi không có Internet.
+ARG EMBED_MODEL=all-MiniLM-L6-v2
+ARG WHISPER_MODEL=base
+ENV HF_HOME=/opt/hf NLTK_DATA=/opt/nltk_data
+RUN python -c "from sentence_transformers import SentenceTransformer as S; S('${EMBED_MODEL}')" \
+    && python -c "from faster_whisper import download_model as d; d('${WHISPER_MODEL}')"
+RUN python -m nltk.downloader -d /opt/nltk_data stopwords wordnet omw-1.4 punkt punkt_tab \
+        averaged_perceptron_tagger averaged_perceptron_tagger_eng
+
+
+FROM python:3.12-slim AS runtime
+
+ARG WHISPER_MODEL=base
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+    HF_HOME=/opt/hf NLTK_DATA=/opt/nltk_data \
     HR_DB_PATH=/app/data/hr_system.db \
-    PIP_NO_CACHE_DIR=1
+    HR_WHISPER_MODEL=${WHISPER_MODEL}
+
+# libgomp1: OpenMP cho torch và scikit-learn
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --create-home app
 
 WORKDIR /app
-
-# system deps cho PyMuPDF / python-docx
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential curl \
-    && rm -rf /var/lib/apt/lists/*
-
-# deps trước để cache layer
-COPY requirements.txt ./
-RUN pip install --upgrade pip && pip install -r requirements.txt
-
-# NLTK data (stopwords, punkt, wordnet) — pre-download để runtime offline
-RUN python -c "import nltk; [nltk.download(r, quiet=True) for r in ['stopwords','wordnet','punkt','averaged_perceptron_tagger']]"
-
-# source
+COPY --from=builder /opt/venv /opt/venv
+COPY --from=builder /opt/nltk_data /opt/nltk_data
+COPY --from=builder --chown=app:app /opt/hf /opt/hf
 COPY backend ./backend
-COPY eval ./eval
-COPY scripts ./scripts
+COPY scripts/init_db.py ./scripts/init_db.py
+RUN mkdir -p /app/data && chown app:app /app/data
 
-# tạo thư mục DB (volume mount vào đây)
-RUN mkdir -p /app/data
-
+USER app
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD curl -f http://localhost:8000/health || exit 1
 
-CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Không dùng /health: endpoint đó nạp SBERT và Whisper nên lần đầu có thể quá thời gian chờ.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
+  CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/ranker/config', timeout=4)"]
+
+# init_db chỉ tạo bảng còn thiếu. Giữ đúng 1 worker vì phiên phỏng vấn nằm trong RAM.
+CMD ["sh", "-c", "python scripts/init_db.py && exec uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --workers 1"]

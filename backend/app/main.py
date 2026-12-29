@@ -291,7 +291,7 @@ def list_llm_models():
 
 
 _PROVIDER_DEFAULTS = {
-    "ollama":    {"model": "gemma3:4b", "base_url": "http://localhost:11434"},
+    "ollama":    {"model": "gemma3:4b", "base_url": os.environ.get("OLLAMA_HOST") or "http://localhost:11434"},
     "lmstudio":  {"model": "local-model", "base_url": "http://localhost:1234/v1"},
     "openai":    {"model": "gpt-4o-mini", "base_url": "https://api.openai.com/v1"},
     "vllm":      {"model": "model-id", "base_url": "http://localhost:8001/v1"},

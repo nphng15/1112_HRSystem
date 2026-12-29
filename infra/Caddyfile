@@ -1,0 +1,17 @@
+{
+	# Trình duyệt không gửi SNI khi truy cập bằng địa chỉ IP, nên cần chứng chỉ mặc định.
+	default_sni {$SITE_ADDRESS}
+}
+
+# ":80" = HTTP thường. Tên miền = tự xin chứng chỉ Let's Encrypt. IP hoặc localhost = chứng chỉ nội bộ.
+{$SITE_ADDRESS} {
+	encode gzip
+
+	@backend path /api/* /health /docs /openapi.json
+	handle @backend {
+		reverse_proxy backend:8000
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

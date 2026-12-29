@@ -6,7 +6,7 @@ import sqlite3
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 SCHEMA_PATH = os.path.join("backend", "app", "db", "schema.sql")
-DB_PATH = os.path.join("data", "hr_system.db")
+DB_PATH = os.environ.get("HR_DB_PATH", os.path.join("data", "hr_system.db"))
 
 
 def init_db(db_path: str = DB_PATH, schema_path: str = SCHEMA_PATH) -> None:
