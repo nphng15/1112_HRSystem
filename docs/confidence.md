@@ -12,11 +12,13 @@ Lệnh cần PyTorch, NumPy, SciPy và mã nguồn nghiên cứu tin cậy. Nó 
 
 ## Chạy thử
 
-Dùng môi trường Python của backend. Bản dưới đây trùng với lần train E2, đổi cu130 theo driver của máy:
+E2 cần môi trường Python riêng: nó dùng transformers 5.20.2, còn ranker ConFit v2 trong backend cần transformers dưới 5. Backend gọi môi trường này qua CONFIDENCE_PYTHON. Bản dưới đây trùng với lần train E2, đổi cu130 theo driver của máy:
 
-    pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu130
-    pip install -r requirements.txt
-    pip install -r requirements-confidence.txt
+    python -m venv ~/.hrsystem/confidence-env
+    ~/.hrsystem/confidence-env/bin/pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu130
+    ~/.hrsystem/confidence-env/bin/pip install -r requirements-confidence.txt
+    pip install -r requirements.txt   # môi trường của backend
+    export CONFIDENCE_PYTHON="$HOME/.hrsystem/confidence-env/bin/python"
     export CONFIDENCE_DIR="$HOME/.local/share/hrsystem/confidence-e2-v1"
     export CONFIDENCE_BASE=/path/to/local/Qwen3-VL-2B-Instruct
     python -m uvicorn backend.app.main:app --workers 1

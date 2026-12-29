@@ -115,7 +115,9 @@ _process = None
 
 
 def command(path):
-    return [sys.executable, "-m", "backend.app.inference.confidence", path]
+    # E2 needs transformers 5 while the ConFit v2 ranker needs transformers 4.
+    python = os.path.expanduser(os.getenv("CONFIDENCE_PYTHON") or sys.executable)
+    return [python, "-m", "backend.app.inference.confidence", path]
 
 
 def run(path: str, transcript: str) -> float:

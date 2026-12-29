@@ -164,7 +164,7 @@ export interface Health {
 }
 
 export interface RankerInfo {
-  id: "greedy" | "neural" | "fsegnn-pjf" | string;
+  id: "greedy" | "neural" | "fsegnn-pjf" | "confit-v2" | string;
   label: string;
   hint: string;
   available: boolean;

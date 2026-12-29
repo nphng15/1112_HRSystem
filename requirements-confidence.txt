@@ -1,6 +1,8 @@
+# Use a separate environment: requirements.txt needs transformers < 5 for ConFit v2.
 # Install torch and torchvision for CUDA first (see docs/confidence.md).
 # Versions below match the E2 training run.
 torchvision
+numpy>=1.26.0
 opensmile==2.6.0
 av>=14
 Pillow>=10

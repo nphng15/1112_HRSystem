@@ -25,6 +25,8 @@ from backend.app.rag.embedder import Embedder
 from backend.app.rag.greedy_matching import GreedyMatcher
 from backend.app.rag.neural_ranker import NeuralRanker
 from backend.app.rag.fsegnn_pjf_ranker import FSEGNNPJFRanker
+from backend.app.rag.confit_ranker import ConfitRanker, format_job
+from backend.app.rag.confit_store import ConfitStore
 from backend.app.rag.baseline_matching import TFIDFBaselineMatcher
 from backend.app.rag.keyword_baseline import KeywordBaselineMatcher
 from backend.app.rag.fusion import (
@@ -63,7 +65,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-_VALID_RANKERS = ("greedy", "neural", "fsegnn-pjf")
+_VALID_RANKERS = ("greedy", "neural", "fsegnn-pjf", "confit-v2")
 _DEFAULT_NEURAL_CE_PATH = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "models", "ce_doan_seed13")
 )
@@ -99,6 +101,7 @@ _embedder = Embedder()
 _greedy = GreedyMatcher(embedder=_embedder)
 _neural = NeuralRanker(ce_path=_resolve_default_neural_path())   # nạp mô hình lười, ở lần xếp hạng đầu tiên
 _fsegnn_pjf = FSEGNNPJFRanker(model_path=_resolve_default_fsegnn_path())  # checkpoint nạp ở lần xếp hạng đầu tiên
+_confit = ConfitRanker(store=ConfitStore())   # model tải/nạp ở lần xếp hạng đầu tiên
 _tfidf = TFIDFBaselineMatcher()
 _keyword = KeywordBaselineMatcher()
 _llm = LLM()
@@ -132,7 +135,7 @@ class JobIn(BaseModel):
 class ScreeningRunIn(BaseModel):
     top_k: int = Field(default=10, ge=1, le=100)
     use_baselines: bool = True
-    # "greedy" | "neural" | "fsegnn-pjf". None -> HR_RANKER, mặc định "greedy".
+    # "greedy" | "neural" | "fsegnn-pjf" | "confit-v2". None -> HR_RANKER, mặc định "greedy".
     ranker: Optional[str] = None
 
 
@@ -185,7 +188,7 @@ def health():
 
 
 class RankerConfigIn(BaseModel):
-    ranker: str = "greedy"                     # greedy | neural | fsegnn-pjf
+    ranker: str = "greedy"                     # greedy | neural | fsegnn-pjf | confit-v2
     neural_ce_path: Optional[str] = None       # thư mục ce_doan_seed13
     fsegnn_model_path: Optional[str] = None    # đường dẫn checkpoint .pt
 
@@ -235,6 +238,15 @@ def _ranker_catalog() -> List[Dict[str, Any]]:
             "model_path": _fsegnn_pjf.model_path or "",
             "loaded": _fsegnn_pjf._model is not None,
         },
+        {
+            "id": "confit-v2",
+            "label": "ConFit v2",
+            "hint": "Bi-encoder tinh chỉnh (Jina v2) + CV giả định do LLM sinh (HyRE). Trên CPU mất vài giây mỗi CV ở lần đầu",
+            "available": _confit.available(),
+            "model_version": _confit.version,
+            "model_path": _confit.encoder.model_id,
+            "loaded": _confit.loaded,
+        },
     ]
 
 
@@ -254,7 +266,7 @@ def get_ranker_config():
 
 @app.post("/api/v1/ranker/config")
 def set_ranker_config(body: RankerConfigIn):
-    """Hotswap bộ xếp hạng CV runtime — đổi giữa greedy / neural / fsegnn-pjf không cần restart server."""
+    """Hotswap bộ xếp hạng CV runtime — đổi giữa greedy / neural / fsegnn-pjf / confit-v2 không cần restart server."""
     global _ACTIVE_RANKER, _neural, _fsegnn_pjf
     target = (body.ranker or "").strip().lower()
     if target not in _VALID_RANKERS:
@@ -510,7 +522,7 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
             if ranker not in _VALID_RANKERS:
                 raise ValueError(f"ranker không hợp lệ: {ranker!r}")
 
-            if ranker not in ("neural", "fsegnn-pjf"):  # hai ranker neural tự mã hóa riêng
+            if ranker == "greedy":  # các ranker khác tự mã hóa riêng
                 # Cache embedding per CV: encode 1 lần, lưu DB, upsert VectorStore
                 _SCREENING_JOBS[run_id]["note"] = "embedding..."
                 texts = df["Resume_str"].tolist()
@@ -541,6 +553,13 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
                     df, job_description=jd_text, job_skills=jd_skills,
                     text_column="Resume_anon", id_column="ID",
                     category_column="Category", top_k=min(body.top_k, 30))
+            elif ranker == "confit-v2":
+                # Chấm mọi CV nên không giới hạn Top-30. Truyền _llm lúc gọi vì /llm/config có thể thay đối tượng này.
+                top = _confit.rank_candidates(
+                    df, job_description=format_job(job["title"], job["description"], jd_skills),
+                    text_column="Resume_anon", id_column="ID",
+                    category_column="Category", top_k=body.top_k, job_id=job_id, llm=_llm,
+                    progress=lambda note: _SCREENING_JOBS[run_id].update(note=note))
             else:
                 top = _greedy.rank_candidates(
                     df, job_description=jd_text, job_skills=jd_skills,
