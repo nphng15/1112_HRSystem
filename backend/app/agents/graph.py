@@ -3,13 +3,13 @@ from typing import Dict, Any, Optional, List
 from backend.app.agents.state import InterviewState, Turn
 from backend.app.agents.llm import LLM
 from backend.app.agents.inspector import InspectorAgent
-from backend.app.agents.interviewer import InterviewerAgent
+from backend.app.agents.interviewer import REDIRECT, InterviewerAgent
 from backend.app.agents.evaluator import EvaluatorAgent
 
 
 def counts_in_score(turn: Turn) -> bool:
-    """Câu sạch được chấm; prompt injection tính 0 điểm; cờ khác không tính điểm."""
-    return not turn.get("injection_flag") or turn.get("flag_type") == "injection"
+    """Câu sạch và câu nghi ngờ được chấm; prompt injection tính 0 điểm; cờ của phiên cũ không tính điểm."""
+    return not turn.get("injection_flag") or turn.get("flag_type") in ("injection", "suspected")
 
 
 class InterviewEngine:
@@ -42,7 +42,11 @@ class InterviewEngine:
     def node_process_answer(self, state: InterviewState, answer: str) -> InterviewState:
         """Inspector kiểm duyệt rồi Evaluator chấm (nếu sạch)."""
         transcript = state.setdefault("transcript", [])
-        last_q = next((t for t in reversed(transcript) if t.get("speaker") == "agent"), {})
+        # Câu hỏi thật gần nhất: bỏ qua câu nhắc "Let's keep this on-topic", vì nó không có nội dung để chấm.
+        asked = [i for i, t in enumerate(transcript) if t.get("speaker") == "agent"]
+        q_at = next((i for i in reversed(asked) if transcript[i].get("content") != REDIRECT),
+                    asked[-1] if asked else 0)
+        question = transcript[q_at].get("content", "") if asked else ""
         # Im lặng tới hết giờ không phải gian lận: chấm 0 điểm như một câu bỏ trống.
         verdict = self.inspector.inspect(answer) if answer.strip() else {"flag": False, "type": "none", "reason": ""}
 
@@ -57,16 +61,18 @@ class InterviewEngine:
 
         if verdict["flag"]:
             state.setdefault("flags", []).append(verdict["type"])
+        if verdict["flag"] and verdict["type"] != "suspected":
             turn["rationale"] = f"flagged:{verdict['type']} — {verdict['reason']}"
             turn["scores"] = {"s_interview": 0.0, "rationale": turn["rationale"]}
         else:
-            prev_turns = transcript[-3:-1] if len(transcript) >= 2 else []
+            # Hai lượt trước câu hỏi đó; câu chèn lệnh nằm sau nó nên không lọt vào prompt chấm.
+            prev_turns = transcript[max(0, q_at - 2):q_at]
             prev_ctx = "\n".join(
                 f"{'Interviewer' if t.get('speaker') == 'agent' else 'Candidate'}: {t.get('content', '')}"
                 for t in prev_turns
             )
             sc = self.evaluator.score(
-                last_q.get("content", ""),
+                question,
                 answer,
                 state.get("jd_skills") or [],
                 seniority=state.get("seniority", "mid"),

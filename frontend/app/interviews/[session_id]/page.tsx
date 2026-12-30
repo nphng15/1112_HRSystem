@@ -13,7 +13,7 @@ import {
 } from "@/lib/api";
 import type { InterviewSession, AnswerResult } from "@/lib/types";
 
-import { Loading, Notice, Spinner, StatusBadge, flagReason, score } from "@/components/ui";
+import { Loading, Notice, Spinner, StatusBadge, AnswerFlag, score } from "@/components/ui";
 import DeviceCheck from "@/components/DeviceCheck";
 import QuestionVoiceControl from "@/components/QuestionVoiceControl";
 import { useQuestionVoice } from "@/lib/useQuestionVoice";
@@ -470,7 +470,7 @@ function MessageBubble({ m }: { m: ChatMsg }) {
         <span>{isAgent ? "Người phỏng vấn AI" : "Ứng viên"}</span>
         {!isAgent && m.s_interview != null && !m.flag && <span>Điểm nội dung <b className="tabular-nums text-strong">{score(m.s_interview)}</b></span>}
       </div>
-      {m.flag && <p className="mb-2 font-medium text-danger-light">Bị gắn cờ: {flagReason(m.reason)}</p>}
+      {m.flag && <div className="mb-2"><AnswerFlag reason={m.reason} /></div>}
       <p className={`whitespace-pre-wrap break-words leading-relaxed ${isAgent ? "text-strong" : ""}`}>{m.content}</p>
       {!isAgent && m.audio_id && <audio controls preload="metadata" src={getAudioUrl(m.audio_id)} className="mt-3 h-9 w-full max-w-sm" />}
     </div>

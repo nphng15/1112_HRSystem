@@ -1,0 +1,11 @@
+# Chạy mã trong repo thay cho mã trong image: backend gắn thẳng thư mục, frontend build lại.
+# docker compose -f infra/compose.full.yaml -f infra/compose.local.yaml up -d --build
+services:
+  backend:
+    volumes:
+      - ../backend/app:/app/backend/app:ro
+  frontend:
+    image: hrsystem/frontend:local
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.frontend

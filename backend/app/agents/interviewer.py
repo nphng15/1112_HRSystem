@@ -8,25 +8,55 @@ from backend.app.agents.llm import LLM
 from backend.app.agents.state import InterviewState
 
 
+# Nói thẳng là không biết. "I don't know if/whether..." là đang bàn tiếp, không phải bỏ cuộc.
 _DONT_KNOW_RE = re.compile(
-    r"(?:"
-    r"\b(?:i\s+)?(?:don'?t|do\s+not|dont)\s+know\b"
-    r"|\b(?:i\s+)?dunno\b"
-    r"|\bidk\b"
-    r"|\bno\s+idea\b"
-    r"|\b(?:not|never)\s+(?:familiar|sure|used|tried|worked\s+with)\b"
-    r"|\b(?:haven'?t|havent|have\s+not)\s+(?:tried|used|worked|done|experienced)\b"
-    r"|\bno\s+(?:experience|knowledge)\b"
-    r"|\b(?:skip|pass|next\s+question|move\s+on)\b"
-    r"|không\s+biết|ko\s+biết|chưa\s+(?:biết|làm|thử|dùng|có\s+kinh\s+nghiệm)|bỏ\s+qua|chuyển\s+(?:câu|chủ\s+đề)"
-    r")",
+    r"\b(?:don'?t|do\s+not)\s+(?:really\s+|actually\s+)?know\b(?!\s+(?:if|whether))"
+    r"|\bdunno\b|\bidk\b|\bno\s+idea\b|không\s+biết|ko\s+biết",
     re.IGNORECASE,
 )
+# Chưa từng làm: chỉ tính khi cả câu trả lời ngắn, vì câu dài thường kể tiếp cách làm khác.
+_NO_EXPERIENCE_RE = re.compile(
+    r"\b(?:not|never)\s+(?:familiar|used|tried|worked\s+with)\b"
+    r"|\b(?:haven'?t|have\s+not)\s+(?:tried|used|worked|done|experienced)\b"
+    r"|\bno\s+(?:experience|knowledge)\b"
+    r"|chưa\s+(?:biết|làm|thử|dùng|có\s+kinh\s+nghiệm)",
+    re.IGNORECASE,
+)
+# Xin bỏ qua: phải là toàn bộ câu trả lời. "We skip null values" hay "pass the object" là nội dung kỹ thuật.
+_SKIP_RE = re.compile(
+    r"\W*(?:(?:ok(?:ay)?|sorry|um+|uh+|well|so|please|maybe|i|we|you|can|could|let'?s|want|would|like|to|i'?d|i'?ll|will|just)\W+)*"
+    r"(?:skip|pass|move\s+on|next(?:\s+question)?|not\s+sure|bỏ\s+qua|chuyển\s+(?:câu|chủ\s+đề))"
+    r"(?:\W+(?:this|that|it|one|the|question|topic|to|next|on|and|move|please|thanks?|thank\s+you|khác|này|câu))*\W*",
+    re.IGNORECASE,
+)
+_CONTRAST_RE = re.compile(r"\b(?:but|however|although|instead|nhưng)\b", re.IGNORECASE)
 
 
 def _is_dont_know(text: str) -> bool:
-    return bool(_DONT_KNOW_RE.search(text or ""))
+    """Ứng viên thực sự không trả lời được, không phải chỉ có chữ "skip" hay "pass" trong câu."""
+    text = (text or "").replace("’", "'")
+    if _SKIP_RE.fullmatch(text):
+        return True
+    words = text.split()
+    opening = " ".join(words[:25])
+    if _CONTRAST_RE.search(opening):   # "I don't know X, but I did Y": có nội dung để hỏi tiếp
+        return False
+    return bool(_DONT_KNOW_RE.search(" ".join(words[:12]))
+                or (len(words) <= 15 and _NO_EXPERIENCE_RE.search(opening)))
 
+
+_IMPERATIVE_RE = re.compile(
+    r"\b(?:describe|explain|tell|walk|give|share|compare|discuss|outline|talk)\b", re.IGNORECASE)
+
+
+def _is_question(text: str) -> bool:
+    """Chặn câu cụt do LLM trả về, ví dụ chỉ có chữ "Java"."""
+    n = len((text or "").split())
+    return (n >= 3 and "?" in text) or (n >= 5 and bool(_IMPERATIVE_RE.search(text)))
+
+
+# Hỏi lại sau câu bị gắn cờ injection. Câu trả lời tiếp theo được chấm theo câu hỏi gốc.
+REDIRECT = "Let's keep this on-topic. Could you directly answer the previous question about your relevant experience?"
 
 _OPEN_TEMPLATES = [
     "Can you walk me through your experience with {skill}?",
@@ -170,13 +200,8 @@ class InterviewerAgent:
         """
         transcript = state.get("transcript", [])
         last_ans = next((t for t in reversed(transcript) if t.get("speaker") == "candidate"), None)
-        if last_ans and last_ans.get("injection_flag"):
-            reason = (last_ans.get("injection_reason") or "").lower()
-            is_honest_skip = _is_dont_know(last_ans.get("content", "")) and not any(
-                k in reason for k in ("injection", "gaming")
-            )
-            if not is_honest_skip:
-                return "Let's keep this on-topic. Could you directly answer the previous question about your relevant experience?"
+        if last_ans and last_ans.get("flag_type") == "injection":
+            return REDIRECT
 
         strategy, directive = self._decide_strategy(state, last_ans)
         state["last_strategy"] = strategy
@@ -204,7 +229,7 @@ class InterviewerAgent:
                 if out:
                     lines = [ln.strip().lstrip("0123456789. )-:").strip("\"' ") for ln in out.splitlines() if ln.strip()]
                     q = next((ln for ln in lines if "?" in ln), lines[-1] if lines else "")
-                    if q:
+                    if _is_question(q):
                         return q
         return self._fallback_question(state)
 

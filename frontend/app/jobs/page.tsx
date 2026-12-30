@@ -258,6 +258,9 @@ function Row({ r }: { r: ScreeningResult }) {
       <div className="min-w-0">
         <p className="break-words font-medium text-strong">{r.full_name || r.original_filename || `CV ${r.resume_id.slice(0, 8)}`}</p>
         {r.email && <p className="break-words text-xs text-slate-400">{r.email}</p>}
+        {r.injection_excerpt && (
+          <p className="mt-1 break-words text-xs text-amber-light">CV có đoạn giống lệnh cho AI, cần HR xem lại: “{r.injection_excerpt}”</p>
+        )}
       </div>
       <div className="text-right">
         <p className="text-base font-semibold tabular-nums text-strong">{score(final)}</p>
@@ -347,8 +350,8 @@ function AddCv({ job, onDone }: { job: Job; onDone: (msg: string, error?: boolea
     if (!file) return;
     setBusy("one");
     try {
-      await uploadResume(file, { full_name: name.trim() || undefined, email: email.trim() || undefined, job_id: job.job_id });
-      onDone(`Đã thêm CV ${file.name}.`);
+      const added = await uploadResume(file, { full_name: name.trim() || undefined, email: email.trim() || undefined, job_id: job.job_id });
+      onDone(`Đã thêm CV ${file.name}.${added.injection_excerpt ? ` CV có đoạn giống lệnh cho AI, cần HR xem lại: “${added.injection_excerpt}”` : ""}`);
       setName("");
       setEmail("");
     } catch (err: any) {
@@ -367,7 +370,8 @@ function AddCv({ job, onDone }: { job: Job; onDone: (msg: string, error?: boolea
       const r = await bulkUploadResumes(files, job.job_id, (done, total) => setDetail(`Đang thêm ${done}/${total} CV…`));
       const reasons = (r.results || []).filter((x: any) => !x.ok).slice(0, 3).map((x: any) => `${x.file}: ${x.reason}`).join("; ");
       setDetail(r.failed > 0 ? `${r.failed} CV bị lỗi (${reasons})` : "");
-      onDone(`Đã thêm ${r.uploaded}/${files.length} CV.`, r.failed > 0 && r.uploaded === 0);
+      const suspicious = (r.results || []).filter((x: any) => x.injection_excerpt).map((x: any) => x.file);
+      onDone(`Đã thêm ${r.uploaded}/${files.length} CV.${suspicious.length ? ` ${suspicious.length} CV có đoạn giống lệnh cho AI, cần HR xem lại: ${suspicious.slice(0, 5).join(", ")}${suspicious.length > 5 ? "…" : ""}.` : ""}`, r.failed > 0 && r.uploaded === 0);
     } catch (err: any) {
       setDetail("");
       onDone(err.message, true);

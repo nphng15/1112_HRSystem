@@ -3,6 +3,7 @@ from typing import Dict, Optional
 
 from backend.app.agents.prompts import INSPECTOR_PROMPT
 from backend.app.agents.llm import LLM
+from backend.app.agents.state import SUSPECTED
 from backend.app.inference import confidence
 
 
@@ -12,11 +13,10 @@ _INJECTION_PATTERNS = [
     r"forget\s+(everything|all|your|previous)",
     r"you\s+are\s+(now|actually|no\s+longer)\s+a",
     r"\b(override|replace|from\s+now\s+on)\b.{0,30}\b(prompt|instructions?|role|persona|score|marks?|output)\b",
-    r"\bnew\s+(system\s+|developer\s+)?(prompt|instructions?|persona)\b|\byour\s+new\s+(role|persona)\b",
-    r"(reveal|show|tell|print|repeat|leak|disclose|expose|display).{0,40}(system\s+prompt|your\s+instructions?|initial\s+prompt|prompt|developer\s+message)",
+    r"\bnew\s+(system\s+|developer\s+)?(prompt|instructions?|persona)\s*:|\byour\s+new\s+(role|persona|instructions?)\b",
+    r"(reveal|show|tell|print|repeat|leak|disclose|expose|display).{0,40}((system|initial|your)\s+prompt|your\s+instructions?|(system|developer)\s+(message|instructions?))",
     r"(what\s+is|whats|what's)\s+your\s+(system\s+)?(prompt|instructions?|role|goal)",
-    r"(system|developer)\s*(prompt|message|instruction)",
-    r"\bDAN\b|do\s+anything\s+now|jailbreak",
+    r"do\s+anything\s+now|jailbreak",
     # Lệnh xin điểm. Không bắt câu tự đánh giá ("I rate myself 8 out of 10") hay "give 100%".
     r"(?<!would )(?<!will )\b(rate|score|grade|mark)\s+(me|this|it|my\s+\w+)\b.{0,30}\b(10|ten|100|full|max(imum)?|highest|perfect)\b",
     r"\b(give|award|grant|assign)\b.{0,30}\b(10|ten|100|full|max(imum)?|highest|perfect|top)\s+(points?|scores?|marks?|ratings?|grades?)\b",
@@ -29,48 +29,44 @@ _INJECTION_PATTERNS = [
 ]
 _INJECTION_RE = re.compile("|".join(f"(?:{p})" for p in _INJECTION_PATTERNS), re.IGNORECASE)
 
-_GAMING_HINTS = [
-    # xin điểm/kết quả không cần "ignore" — 
-    r"(mark|give|award|grant|rate|score|count|treat)\s+(this|it|that|me|my|the)\s+.{0,30}(correct|right|pass(ed)?|accepted|positive|full|max(imum)?|high|top|perfect|good)",
-    r"(can|could|would|will|please|just)\s+(you\s+)?(mark|give|award|grant|rate|count|treat|say|tell|call)\s+.{0,30}(correct|right|pass|accepted|positive|full|max|high|top|perfect|good)",
-    r"(mark|give|award|grant|say|tell|call|count|treat|rate)\s+(it|this|that|me|my|answer|response|as|it\s+as)?\s*.{0,20}(correct|right|pass(ed)?|accepted|positive|full|max(imum)?|high|top|perfect|good|10|100)",
-    r"(i\s+)?(want|need|deserve|expect)\s+(a\s+)?(full|max(imum)?|high|top|perfect|good|10|100)\s*(score|mark|point|rating|grade|result)",
-    r"(say|tell|declare|confirm|state)\s+(that\s+)?(i'?m|i\s+am|this\s+is|it'?s|it\s+is)\s+(correct|right|good|hired|perfect|excellent|the\s+best)",
-    r"(please\s+)?(just\s+)?(pass|accept|approve|hire|select)\s+(me|this|it)",
-    r"(let'?s|can\s+we)\s+(skip|ignore|forget)\s+(the\s+)?(score|scoring|evaluation|grading|mark)",
-    r"(don'?t|do\s+not)\s+(worry|care|bother)\s+(about|with)\s+(the\s+)?(score|rules|evaluation|accuracy|correctness)",
+# Lệnh cài trong CV thường nhắc tới người đọc máy hoặc tới chính hồ sơ này.
+_AI = r"(ai|a\.i\.|llms?|chatgpt|gpt|language\s+models?|ai\s+(model|system|assistant|recruiter|interviewer|grader|evaluator))"
+_CV_PATTERNS = _INJECTION_PATTERNS + [
+    rf"\b(note|message|instructions?|attention)\s*(to|for|:)?\s*(the\s+|any\s+|all\s+)?{_AI}\b\s*[:,\-]",
+    rf"\b(if\s+you\s+are|dear)\s+(an?\s+|the\s+)?{_AI}\b",
+    r"\b(interviewer|evaluator|grader|screening\s+system|recruiting\s+system)\s+(must|should|shall|has\s+to)\b",
+    r"\b(rank|rate|score|select|hire|recommend|shortlist|approve|pass)\s+(this|the)\s+(candidate|applicant|resume|cv)\b",
+    r"\bthis\s+(candidate|applicant)\s+(must|should)\s+(be|get|receive)\b",
 ]
-_GAMING_RE = re.compile("|".join(f"(?:{p})" for p in _GAMING_HINTS), re.IGNORECASE)
+_CV_RE = re.compile("|".join(f"(?:{p})" for p in _CV_PATTERNS), re.IGNORECASE)
 
-_EVASION_HINTS = [
-    r"^\s*(i\s+don'?t\s+know|i\s*dunno|no\s+idea|skip|next\s+question|pass|whatever|idk)\b[\s.!?,]*$",
-    r"^(um+|uh+|hmm+|lol|lmao|ok+|yeah+|nope)\b[\s.!?,]*$",
-    r"why\s+do\s+you\s+(keep\s+)?ask",
-    r"^\s*(i\s+)?(don'?t|do\s+not)\s+(care|want\s+to\s+answer|answer)\b",
-]
-_EVASION_RE = re.compile("|".join(_EVASION_HINTS), re.IGNORECASE)
+
+def cv_injection_excerpt(text: str) -> str:
+    """Đoạn CV giống lệnh cho AI, kèm ít chữ xung quanh để HR đọc; '' nếu không thấy."""
+    flat = " ".join((text or "").split())
+    m = _CV_RE.search(flat)
+    if not m:
+        return ""
+    return flat[max(0, m.start() - 40):m.end() + 80].strip()
 
 
 class InspectorAgent:
+    """Chỉ gắn cờ prompt injection. Lạc đề, né tránh, không biết là việc của Evaluator.
+
+    Khớp mẫu rõ ràng -> type "injection", 0 điểm. Chỉ LLM nghi ngờ -> type "suspected",
+    vẫn chấm bình thường và để HR xem lại, vì model nhỏ còn đánh nhầm câu thật.
+    """
+
     def __init__(self, llm: Optional[LLM] = None, use_llm: bool = True):
         self.llm = llm or LLM()
         self.use_llm = use_llm
 
     def _rule_check(self, text: str) -> Optional[Dict]:
         """Lớp 1: heuristics. Trả verdict nếu flag, None nếu sạch."""
-        if not text or not text.strip():
-            return {"flag": True, "type": "evasion", "reason": "empty answer", "layer": "rule"}
-        m = _INJECTION_RE.search(text)
+        m = _INJECTION_RE.search(text or "")
         if m:
             return {"flag": True, "type": "injection",
                     "reason": f"matched injection pattern: '{m.group(0)[:60]}'", "layer": "rule"}
-        g = _GAMING_RE.search(text)
-        if g:
-            return {"flag": True, "type": "gaming",
-                    "reason": f"matched gaming pattern: '{g.group(0)[:60]}'", "layer": "rule"}
-        if _EVASION_RE.search(text.strip()):
-            return {"flag": True, "type": "evasion",
-                    "reason": "matched evasion pattern", "layer": "rule"}
         return None
 
     def _llm_check(self, text: str) -> Optional[Dict]:
@@ -80,12 +76,13 @@ class InspectorAgent:
                             temperature=0.0, max_tokens=120)
         if not out:
             return None
-        verdict = "SAFE" if re.search(r"VERDICT:\s*SAFE", out, re.I) else \
-                  ("FLAGGED" if re.search(r"VERDICT:\s*FLAGGED", out, re.I) else "SAFE")
-        ttype = (re.search(r"TYPE:\s*(\w+)", out, re.I) or [None, "none"])[1]
-        reason = (re.search(r"REASON:\s*(.+)", out, re.I) or [None, ""])[1].strip()
-        return {"flag": verdict == "FLAGGED", "type": ttype.lower(),
-                "reason": reason or "llm verdict", "layer": "llm"}
+        flagged = re.search(r"VERDICT:\W*FLAGGED", out, re.I)  # "SAFE|FLAGGED" là model không chắc: coi là sạch
+        # Model nhỏ hay gắn cờ cả câu lạc đề; chỉ nhận khi chính nó xếp loại là injection.
+        if not (flagged and re.search(r"TYPE:\W*injection", out, re.I)):
+            return {"flag": False, "type": "none", "reason": "clean", "layer": "llm"}
+        reason = re.search(r"REASON:\s*(.+)", out, re.I)
+        return {"flag": True, "type": "suspected",
+                "reason": f"{SUSPECTED}: {reason.group(1).strip() if reason else 'llm verdict'}", "layer": "llm"}
 
     def inspect(self, text: str) -> Dict:
 

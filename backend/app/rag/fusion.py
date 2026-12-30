@@ -18,6 +18,8 @@ CV + các turn transcript đã chấm). Mục tiêu: bỏ "hộp đen", HR đọ
 
 from typing import Dict, Any, List, Optional
 
+from backend.app.agents.state import SUSPECTED
+
 DISCREPANCY_THRESHOLD_PCT = 35.0
 
 
@@ -170,9 +172,12 @@ def _rationale_text(fusion: Dict[str, Any], n_cv_ev: int,
     """Sinh diễn giải tiếng Việt ngắn cho HR."""
     flag = fusion.get("is_discrepancy_flag")
     scored = [t for t in interview if "scores" in t]
-    injected = sum(t["injection_flag"] for t in scored)
-    skipped = sum(t["injection_flag"] for t in interview) - injected
+    suspected = sum(str(t.get("injection_reason") or "").startswith(SUSPECTED) for t in interview)
+    injected = sum(t["injection_flag"] for t in scored) - suspected
+    skipped = sum(t["injection_flag"] for t in interview) - injected - suspected
     notes = [f"{injected} câu chèn lệnh cho AI tính 0 điểm"] if injected else []
+    if suspected:
+        notes.append(f"{suspected} câu nghi chèn lệnh vẫn được chấm, cần HR xem lại")
     if skipped:
         notes.append(f"{skipped} câu bị gắn cờ khác không tính điểm")
     parts = [
