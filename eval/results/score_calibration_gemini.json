@@ -1,0 +1,10 @@
+{
+  "model": "gemini:gemini-3.5-flash-lite",
+  "score": "(accuracy + completeness) / 2",
+  "n": 200,
+  "n_questions": 58,
+  "human_mean": 0.8575,
+  "human_sd": 0.21129067655720166,
+  "machine_mean": 0.649375,
+  "machine_sd": 0.23740047256692645
+}

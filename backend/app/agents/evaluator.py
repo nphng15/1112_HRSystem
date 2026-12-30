@@ -7,12 +7,6 @@ from backend.app.agents.llm import LLM
 
 
 _CRITERIA = ("relevance", "completeness", "coherence", "accuracy")
-_WEIGHTS = {
-    "accuracy": 0.35,
-    "completeness": 0.30,
-    "relevance": 0.20,
-    "coherence": 0.15,
-}
 _VALID_STATUSES = {"answered", "dont_know", "off_topic", "empty"}
 
 
@@ -35,10 +29,10 @@ def _verify_quote(quote: str, answer: str) -> bool:
 
 
 def _weighted_interview_score(scores: Dict[str, float], answer_status: str) -> float:
-    """Tính s_interview có trọng số kỹ thuật + gating chống kéo điểm ảo."""
+    """s_interview = trung bình đều bốn tiêu chí + gating: câu trôi chảy nhưng sai kiến thức không được điểm cao."""
     if answer_status in ("dont_know", "empty"):
         return 0.0
-    raw = sum(_WEIGHTS[c] * scores[c] for c in _CRITERIA)
+    raw = sum(scores[c] for c in _CRITERIA) / len(_CRITERIA)
     if answer_status == "off_topic":
         raw = min(raw, 0.20)
     elif scores["accuracy"] <= 0.25:
