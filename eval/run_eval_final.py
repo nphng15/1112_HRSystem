@@ -1,6 +1,7 @@
 """Đo cấu hình cuối trên 200 câu Mohler chưa từng dùng để chọn mô hình, công thức hay hiệu chỉnh.
 
     python eval/run_eval_final.py score  --data data/mohler/raw-oe-00001.parquet --llm ollama:gemma3:4b
+    python eval/run_eval_final.py score  --data data/mohler/raw-oe-00001.parquet --llm ollama:qwen3:4b-instruct-2507-q4_K_M
     python eval/run_eval_final.py score  --data data/mohler/raw-oe-00001.parquet --llm gemini:gemini-3.5-flash-lite
     python eval/run_eval_final.py report --data data/mohler/raw-oe-00001.parquet
 
@@ -21,6 +22,7 @@ from backend.app.agents.evaluator import EvaluatorAgent
 from backend.app.agents.llm import LLM
 
 N, SEED = 200, 2028
+QWEN = "ollama:qwen3:4b-instruct-2507-q4_K_M"
 
 
 def final_set(data):
@@ -47,7 +49,8 @@ def score(data, name, data_file):
 def report(data):
     df, systems = final_set(data), {}
     rows = {}
-    for label, name in (("Gemma", cal.GEMMA), ("Gemini", cal.GEMINI)):
+    models = (("Gemma", cal.GEMMA), ("Qwen3 4B Instruct", QWEN), ("Gemini", cal.GEMINI))
+    for label, name in models:
         if not os.path.isfile(rows_path(name)):
             print(f"{label}: chưa chấm")
             continue
@@ -70,7 +73,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("step", choices=("score", "report"))
     ap.add_argument("--data", required=True)
-    ap.add_argument("--llm", choices=(cal.GEMINI, cal.GEMMA), default=cal.GEMINI)
+    ap.add_argument("--llm", choices=(cal.GEMINI, cal.GEMMA, QWEN), default=cal.GEMINI)
     a = ap.parse_args()
     if a.step == "score":
         score(base.load_data(a.data), a.llm, a.data)
