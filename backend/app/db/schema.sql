@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS resumes (
     raw_text            TEXT,                        -- PII intact — RESTRICTED
     anonymized_text     TEXT,                        -- sau PII Removal
     cleaned_text        TEXT,                        -- sau TextCleaner
+    injection_excerpt   TEXT,                        -- doan CV giong lenh cho AI, chi de HR xem; '' = khong thay
     sbert_embedding_ref TEXT,                        -- Qdrant point id
     embedding_vector   TEXT,                         -- cached dense vector (JSON list) — reuse screening, không encode lại
     created_at          TEXT NOT NULL DEFAULT (datetime('now'))

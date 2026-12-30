@@ -52,13 +52,24 @@ export function StatusBadge({ session }: { session: Pick<InterviewSession, "stat
   return <span className={`badge ${style}`}><i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />{label}</span>;
 }
 
+/** Chỉ LLM nghi ngờ: câu vẫn được chấm bình thường, HR tự quyết định. */
+export const isSuspected = (reason?: string | null) => !!reason?.startsWith("suspected injection");
+
+/** Dòng cảnh báo dưới câu trả lời bị bộ lọc đánh dấu. */
+export function AnswerFlag({ reason }: { reason?: string | null }) {
+  return isSuspected(reason)
+    ? <p className="text-amber-light">Cần HR xem lại: {flagReason(reason)}. Câu này vẫn được chấm bình thường.</p>
+    : <p className="font-medium text-danger-light">Bị gắn cờ: {flagReason(reason)}</p>;
+}
+
 /** Lý do gắn cờ do bộ lọc ghi bằng tiếng Anh; phần sau dấu hai chấm là câu khớp trong lời ứng viên. */
 export function flagReason(reason?: string | null) {
   if (!reason) return "câu trả lời bất thường";
   if (reason === "empty answer") return "bỏ trống câu trả lời";
   if (reason === "matched evasion pattern") return "né tránh câu hỏi";
   if (reason === "llm verdict") return "LLM đánh giá là bất thường";
-  return reason.replace(/^matched injection pattern:?\s*/, "chèn lệnh cho AI ")
+  return reason.replace(/^suspected injection:?\s*/, "AI nghi có lệnh dành cho AI. ").replace(/\.$/, "")
+    .replace(/^matched injection pattern:?\s*/, "chèn lệnh cho AI ")
     .replace(/^matched gaming pattern:?\s*/, "xin điểm hoặc tìm cách lách chấm điểm ").trim();
 }
 

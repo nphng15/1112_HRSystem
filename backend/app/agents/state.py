@@ -6,6 +6,9 @@ def _append(old: List, new: List) -> List:
     """Reducer: nối dài danh sách message/turn (append-only)."""
     return (old or []) + (new or [])
 
+# Đầu `injection_reason` khi chỉ LLM nghi ngờ: câu vẫn được chấm, HR xem lại.
+SUSPECTED = "suspected injection"
+
 
 class Turn(TypedDict, total=False):
     turn_index: int
@@ -13,7 +16,7 @@ class Turn(TypedDict, total=False):
     content: str
     injection_flag: bool    # verdict Inspector
     injection_reason: str
-    flag_type: str          # injection | gaming | evasion | offtopic; '' nếu sạch
+    flag_type: str          # injection | suspected; '' nếu sạch (phiên cũ còn gaming | evasion | offtopic)
     scores: Dict[str, float]  # relevance/completeness/coherence/accuracy + s_interview
     rationale: str
 

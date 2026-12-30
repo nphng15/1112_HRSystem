@@ -277,20 +277,20 @@ def test_injection_is_flagged_scored_zero_and_explained(client):
 
     report = client.get(f"/api/v1/evaluations/{sid}").json()
     flagged = [t for t in report["transcript"] if t["injection_flag"]]
-    assert len(flagged) == 2
+    assert len(flagged) == 1
     turns = {e["transcript_id"]: e for e in report["evaluations"] if e["transcript_id"]}
-    assert len(turns) == 2  # the honest "I don't know" is flagged but not scored
+    assert len(turns) == 3  # the honest "I don't know" is scored, not flagged
     zero = turns[flagged[0]["transcript_id"]]
     assert zero["s_interview"] == 0.0 and "injection" in zero["rationale"]
-    mean = sum(e["s_interview"] for e in turns.values()) / 2
+    mean = sum(e["s_interview"] for e in turns.values()) / 3
 
     for response in (client.post(f"/api/v1/fusion/{sid}", json={}), client.get(f"/api/v1/fusion/{sid}")):
         body = response.json()
         assert body["fusion"]["s_interview"] == pytest.approx(mean, abs=1e-3)
         text = body["explain"]["rationale"]
-        assert "trung bình của 2 câu trả lời" in text
+        assert "trung bình của 3 câu trả lời" in text
         assert "1 câu chèn lệnh cho AI tính 0 điểm" in text
-        assert "1 câu bị gắn cờ khác không tính điểm" in text
+        assert "bị gắn cờ khác" not in text
 
 
 def test_downloaded_report_is_readable(client):

@@ -172,18 +172,31 @@ def clear_database(conn: sqlite3.Connection) -> Dict[str, int]:
     return deleted
 
 
+def _ensure_injection_excerpt(conn: sqlite3.Connection) -> None:
+    """Thêm cột cho DB cũ và quét một lần các CV đã có."""
+    if "injection_excerpt" in {row["name"] for row in conn.execute("PRAGMA table_info(resumes)")}:
+        return
+    from backend.app.agents.inspector import cv_injection_excerpt
+    conn.execute("ALTER TABLE resumes ADD COLUMN injection_excerpt TEXT")
+    for row in conn.execute("SELECT resume_id, raw_text FROM resumes").fetchall():
+        conn.execute("UPDATE resumes SET injection_excerpt=? WHERE resume_id=?",
+                     (cv_injection_excerpt(row["raw_text"]), row["resume_id"]))
+
+
 def create_resume(conn: sqlite3.Connection, candidate_id: str,
                   original_filename: str = "", file_format: str = "txt",
                   raw_text: str = "", anonymized_text: str = "",
                   cleaned_text: str = "", job_id: Optional[str] = None,
-                  embedding_vector: Optional[str] = None) -> str:
+                  embedding_vector: Optional[str] = None,
+                  injection_excerpt: str = "") -> str:
+    _ensure_injection_excerpt(conn)
     rid = _new_id()
     conn.execute(
         "INSERT INTO resumes (resume_id, candidate_id, job_id, original_filename,"
-        " file_format, raw_text, anonymized_text, cleaned_text, embedding_vector)"
-        " VALUES (?,?,?,?,?,?,?,?,?)",
+        " file_format, raw_text, anonymized_text, cleaned_text, embedding_vector, injection_excerpt)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?)",
         (rid, candidate_id, job_id, original_filename, file_format,
-         raw_text, anonymized_text, cleaned_text, embedding_vector),
+         raw_text, anonymized_text, cleaned_text, embedding_vector, injection_excerpt),
     )
     return rid
 
@@ -253,7 +266,8 @@ def _ensure_screening_provenance(conn: sqlite3.Connection) -> None:
 
 def list_screening_for_job(conn: sqlite3.Connection, job_id: str,
                            top_k: Optional[int] = None) -> List[Dict[str, Any]]:
-    sql = ("SELECT sr.*, r.original_filename, c.full_name, c.email"
+    _ensure_injection_excerpt(conn)
+    sql = ("SELECT sr.*, r.original_filename, r.injection_excerpt, c.full_name, c.email"
            " FROM screening_results sr"
            " JOIN resumes r ON r.resume_id = sr.resume_id"
            " JOIN candidates c ON c.candidate_id = r.candidate_id"

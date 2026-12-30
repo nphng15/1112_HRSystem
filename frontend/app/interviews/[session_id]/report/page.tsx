@@ -6,7 +6,7 @@ import {
   getConfidence, type VideoScore, getEvaluation, getFusion, overrideScore, getExportMd, getAudioUrl,
 } from "@/lib/api";
 import type { Transcript, Evaluation, FusionResult, Explainability, InterviewSession, AnswerSignal } from "@/lib/types";
-import { Field, Loading, Modal, Notice, PageHeader, ScoreMix, flagReason, personName, score } from "@/components/ui";
+import { Field, Loading, Modal, Notice, PageHeader, ScoreMix, AnswerFlag, isSuspected, personName, score } from "@/components/ui";
 
 const ACTIONS: Record<string, string> = {
   contact_submitted: "Ứng viên gửi thông tin liên hệ", contact_reviewed: "Đối chiếu thông tin liên hệ",
@@ -152,10 +152,10 @@ export default function ReportPage() {
                 <p className="max-w-prose whitespace-pre-wrap break-words leading-relaxed">{t.content || <i className="text-slate-400">
                   {signals.get(t.transcript_id)?.silence_seconds != null ? "Có tiếng nhưng không chép được lời." : "Không có câu trả lời."}
                 </i>}</p>
-                {t.injection_flag && <p className="text-danger-light">Bị gắn cờ: {flagReason(t.injection_reason)}</p>}
+                {t.injection_flag && <AnswerFlag reason={t.injection_reason} />}
                 {t.audio_id && <audio controls preload="metadata" src={getAudioUrl(t.audio_id)} className="h-9 w-full max-w-sm" />}
               </div>
-              <TurnScore flagged={t.injection_flag} evaluation={evaluations.get(t.transcript_id)} confidence={confidence[t.transcript_id]} signal={signals.get(t.transcript_id)} />
+              <TurnScore flagged={t.injection_flag && !isSuspected(t.injection_reason)} evaluation={evaluations.get(t.transcript_id)} confidence={confidence[t.transcript_id]} signal={signals.get(t.transcript_id)} />
             </li>
           ))}
         </ol>

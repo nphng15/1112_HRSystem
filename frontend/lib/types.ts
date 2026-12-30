@@ -57,6 +57,7 @@ export interface ScreeningResult {
   full_name?: string;
   email?: string;
   original_filename?: string;
+  injection_excerpt?: string | null; // đoạn CV giống lệnh cho AI, không ảnh hưởng điểm
   ranker_name?: string;
   model_version?: string;
   ce_score?: number | null;

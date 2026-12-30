@@ -78,7 +78,7 @@ export const clearDatabase = () =>
 
 export async function uploadResume(
   file: File, meta: { full_name?: string; email?: string; job_id?: string }
-): Promise<{ candidate_id: string; resume_id: string }> {
+): Promise<{ candidate_id: string; resume_id: string; injection_excerpt?: string }> {
   const fd = new FormData();
   fd.append("file", file);
   if (meta.full_name) fd.append("full_name", meta.full_name);

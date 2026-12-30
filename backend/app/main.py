@@ -33,6 +33,8 @@ from backend.app.rag.keyword_baseline import KeywordBaselineMatcher
 from backend.app.rag.fusion import (
     fuse_scores, build_explainability, DISCREPANCY_THRESHOLD_PCT)
 from backend.app.agents.graph import InterviewEngine, counts_in_score
+from backend.app.agents.inspector import cv_injection_excerpt
+from backend.app.agents.state import SUSPECTED
 from backend.app.agents.state import new_state
 from backend.app.agents.llm import LLM
 from backend.app.inference.stt_service import STTService
@@ -489,6 +491,7 @@ async def upload_resume(
 
         anonymized = _pii.remove_pii(raw)
         cleaned = _cleaner.clean_text(anonymized)
+        excerpt = cv_injection_excerpt(raw)   # chỉ báo HR, không đổi điểm CV
 
         with dbx.get_conn() as conn:
             if job_id:
@@ -499,13 +502,13 @@ async def upload_resume(
                 original_filename=file.filename,
                 file_format=suffix.lstrip("."),
                 raw_text=raw, anonymized_text=anonymized,
-                cleaned_text=cleaned, job_id=job_id,
+                cleaned_text=cleaned, job_id=job_id, injection_excerpt=excerpt,
             )
             resume = dbx.get_resume(conn, rid)
             dbx.insert_audit(conn, actor=auth.actor(), action="upload_resume",
                              payload={"resume_id": rid, "filename": file.filename})
         return {
-            "candidate_id": cid, "resume_id": rid,
+            "candidate_id": cid, "resume_id": rid, "injection_excerpt": excerpt,
             "lengths": {"raw": len(raw), "anonymized": len(anonymized),
                         "cleaned": len(cleaned)},
             "preview": {k: (resume[k] or "")[:200] for k in
@@ -631,8 +634,10 @@ def _do_screening(run_id: str, job_id: str, body: ScreeningRunIn):
                     kw_map[r["resume_id"]] = r["keyword_score"]
 
             _require_open_job(conn, job_id, writing=True)
+            excerpts = {r["resume_id"]: r.get("injection_excerpt") or "" for r in resumes}
             for res in top:
                 rid = res["resume_id"]
+                res["injection_excerpt"] = excerpts.get(rid, "")
                 if res["s_cv"] is None:   # không lưu dòng không có điểm: fusion làm float(s_cv_final)
                     continue
                 dbx.upsert_screening_result(
@@ -1339,6 +1344,7 @@ async def bulk_upload_resumes(
                     continue
                 anon = _pii.remove_pii(raw)
                 clean = _cleaner.clean_text(anon)
+                excerpt = cv_injection_excerpt(raw)
                 base_name = os.path.basename(f.filename or "cv")
                 nm = base_name.rsplit(".", 1)[0][:40]
                 slug = "".join(ch if ch.isalnum() else "_" for ch in nm.lower())[:16].strip("_") or "cv"
@@ -1349,10 +1355,10 @@ async def bulk_upload_resumes(
                                            unique_email, "")
                 rid = dbx.create_resume(conn, cid, base_name,
                                         fmt, raw, anon, clean,
-                                        job_id=job_id)
+                                        job_id=job_id, injection_excerpt=excerpt)
                 results.append({"file": f.filename, "ok": True,
                                 "resume_id": rid, "candidate_id": cid,
-                                "raw_len": len(raw)})
+                                "raw_len": len(raw), "injection_excerpt": excerpt})
             except HTTPException:
                 raise
             except Exception as e:
@@ -1406,7 +1412,8 @@ def export_evaluation(session_id: str, fmt: str = "json"):
                 continue
             lines += ["", t["content"] or "Không có câu trả lời."]
             if t["injection_flag"]:
-                lines += ["", f"Bị gắn cờ: {t['injection_reason']}"]
+                suspected = (t["injection_reason"] or "").startswith(SUSPECTED)
+                lines += ["", f"{'Cần HR xem lại' if suspected else 'Bị gắn cờ'}: {t['injection_reason']}"]
         from fastapi.responses import PlainTextResponse
         return PlainTextResponse("\n".join(lines),
                                  media_type="text/markdown")
