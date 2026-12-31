@@ -104,9 +104,7 @@ def make_arm(name, llm, done, questions, workers):
         agent = EvaluatorAgent(llm=llm)
 
         def current(r):
-            res = agent.score(r.question, r.student_answer, [], seniority=base.SENIORITY, allow_heuristic_fallback=False)
-            if res["source"] == "heuristic":
-                raise SystemExit("Không gọi được LLM. Dừng.")
+            res = base.grade(agent, r.question, r.student_answer, [], seniority=base.SENIORITY)
             return {"score": base.old_score(res, res["answer_status"]), "correctness": res["accuracy"],
                     "completeness": res["completeness"]}
         return current

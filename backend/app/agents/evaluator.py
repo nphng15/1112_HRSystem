@@ -59,51 +59,13 @@ def _extract_valid_scores(data: Optional[dict]) -> Optional[Dict[str, float]]:
     return out
 
 
+class EvaluatorUnavailable(RuntimeError):
+    """Không có điểm từ LLM. Không thay bằng cách chấm nào khác."""
+
+
 class EvaluatorAgent:
-    def __init__(self, llm: Optional[LLM] = None, use_llm: bool = True):
+    def __init__(self, llm: Optional[LLM] = None):
         self.llm = llm or LLM()
-        self.use_llm = use_llm
-
-    def _heuristic_score(self, question: str, answer: str, jd_skills: List[str],
-                         fallback_reason: str = "") -> Dict:
-        """Chấm điểm offline theo heuristics — chỉ để demo/test, không dùng kết luận."""
-        ans = answer or ""
-        words = ans.split()
-        n = len(words)
-        ans_low = ans.lower()
-
-        q_toks = {t.strip("?.,").lower() for t in question.split() if len(t) > 3}
-        a_toks = set(w.lower() for w in words)
-        q_overlap = len(q_toks & a_toks) / max(1, len(q_toks))
-        skill_hits = sum(1 for s in jd_skills if s.lower() in ans_low)
-        relevance = _clamp01(0.4 * q_overlap + 0.6 * min(skill_hits / 3, 1.0))
-
-        has_num = any(ch.isdigit() for ch in ans)
-        completeness = _clamp01(min(n / 60.0, 1.0) * (0.8 + 0.2 * has_num))
-
-        sentences = [s for s in re.split(r'[.!?]+', ans) if s.strip()]
-        coherence = _clamp01(0.4 + 0.15 * min(len(sentences), 4))
-
-        accuracy = 0.5 if n >= 8 else _clamp01(n / 16.0)
-
-        scores = {
-            "relevance": round(relevance, 4),
-            "completeness": round(completeness, 4),
-            "coherence": round(coherence, 4),
-            "accuracy": round(accuracy, 4),
-        }
-        s = _weighted_interview_score(scores, "answered")
-        return {
-            **scores,
-            "s_interview": s,
-            "answer_status": "answered",
-            "evidence_quote": "",
-            "evidence_verified": False,
-            "review_required": bool(fallback_reason),
-            "rationale": f"heuristic ({fallback_reason}): {n} words, {skill_hits} jd-skill hits"
-            if fallback_reason else f"heuristic: {n} words, {skill_hits} jd-skill hits",
-            "source": "heuristic",
-        }
 
     def score(
         self,
@@ -113,7 +75,6 @@ class EvaluatorAgent:
         seniority: str = "mid",
         prev_context: str = "",
         reference_answer: Optional[str] = None,
-        allow_heuristic_fallback: bool = True,
     ) -> Dict:
         jd_skills = jd_skills or []
         if not (answer and answer.strip()):
@@ -128,78 +89,60 @@ class EvaluatorAgent:
                 "source": "rule",
             }
 
-        if self.use_llm and self.llm.available():
-            payload = {
-                "question": question,
-                "answer": answer,
-                "jd_skills": jd_skills[:20],
-                "seniority": seniority,
+        if not self.llm.available():
+            raise EvaluatorUnavailable("Không kết nối được LLM để chấm câu trả lời.")
+
+        payload = {
+            "question": question,
+            "answer": answer,
+            "jd_skills": jd_skills[:20],
+            "seniority": seniority,
+        }
+        if prev_context:
+            payload["prev_context"] = prev_context[:600]
+        if reference_answer:
+            payload["reference_answer"] = reference_answer[:800]
+
+        user_msg = json.dumps(payload, ensure_ascii=False)
+        data = None
+        scores = None
+        for attempt in range(2):
+            msg = user_msg if attempt == 0 else (
+                user_msg + "\n\nReminder: return ONLY a valid JSON object with "
+                "answer_status, evidence_quote, rationale, relevance, completeness, coherence, accuracy."
+            )
+            out = self.llm.chat(
+                EVALUATOR_PROMPT,
+                msg,
+                temperature=0.0,
+                max_tokens=280,
+                json_mode=True,
+            )
+            data = self.llm.parse_json(out)
+            scores = _extract_valid_scores(data)
+            if scores is not None:
+                break
+
+        if scores is not None and data is not None:
+            status = str(data.get("answer_status", "answered")).strip().lower()
+            if status not in _VALID_STATUSES:
+                status = "answered"
+            if status in ("dont_know", "empty"):
+                scores["relevance"] = 0.0
+                scores["completeness"] = 0.0
+                scores["accuracy"] = 0.0
+            quote = str(data.get("evidence_quote", "") or "").strip()[:240]
+            verified = _verify_quote(quote, answer)
+            s = _weighted_interview_score(scores, status)
+            return {
+                **scores,
+                "s_interview": s,
+                "answer_status": status,
+                "evidence_quote": quote if verified else "",
+                "evidence_verified": verified,
+                "review_required": (bool(quote) and not verified),
+                "rationale": str(data.get("rationale", ""))[:350],
+                "source": "llm",
             }
-            if prev_context:
-                payload["prev_context"] = prev_context[:600]
-            if reference_answer:
-                payload["reference_answer"] = reference_answer[:800]
 
-            user_msg = json.dumps(payload, ensure_ascii=False)
-            data = None
-            scores = None
-            for attempt in range(2):
-                msg = user_msg if attempt == 0 else (
-                    user_msg + "\n\nReminder: return ONLY a valid JSON object with "
-                    "answer_status, evidence_quote, rationale, relevance, completeness, coherence, accuracy."
-                )
-                out = self.llm.chat(
-                    EVALUATOR_PROMPT,
-                    msg,
-                    temperature=0.0,
-                    max_tokens=280,
-                    json_mode=True,
-                )
-                data = self.llm.parse_json(out)
-                scores = _extract_valid_scores(data)
-                if scores is not None:
-                    break
-
-            if scores is not None and data is not None:
-                status = str(data.get("answer_status", "answered")).strip().lower()
-                if status not in _VALID_STATUSES:
-                    status = "answered"
-                if status in ("dont_know", "empty"):
-                    scores["relevance"] = 0.0
-                    scores["completeness"] = 0.0
-                    scores["accuracy"] = 0.0
-                quote = str(data.get("evidence_quote", "") or "").strip()[:240]
-                verified = _verify_quote(quote, answer)
-                s = _weighted_interview_score(scores, status)
-                return {
-                    **scores,
-                    "s_interview": s,
-                    "answer_status": status,
-                    "evidence_quote": quote if verified else "",
-                    "evidence_verified": verified,
-                    "review_required": (bool(quote) and not verified),
-                    "rationale": str(data.get("rationale", ""))[:350],
-                    "source": "llm",
-                }
-
-            if not allow_heuristic_fallback:
-                return {
-                    **{c: None for c in _CRITERIA},
-                    "s_interview": None,
-                    "answer_status": "uncertain",
-                    "evidence_quote": "",
-                    "evidence_verified": False,
-                    "review_required": True,
-                    "rationale": "evaluation_unavailable: invalid LLM JSON after retry",
-                    "source": "unavailable",
-                }
-            return self._heuristic_score(question, answer, jd_skills, fallback_reason="llm_parse_error")
-
-        return self._heuristic_score(question, answer, jd_skills)
-
-
-if __name__ == "__main__":
-    ev = EvaluatorAgent(llm=LLM(), use_llm=False)
-    print(ev.score("Describe your Spark experience.",
-                   "I built a Spark ETL pipeline processing 2TB/day, cut cost 30%.",
-                   ["Spark", "ETL"]))
+        raise EvaluatorUnavailable("LLM không trả về điểm hợp lệ sau 2 lần thử.")

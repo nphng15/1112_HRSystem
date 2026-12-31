@@ -29,8 +29,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 from backend.app.agents import evaluator as evaluator_module
 from backend.app.agents import llm as llm_module
-from backend.app.agents.evaluator import EvaluatorAgent
+from backend.app.agents.evaluator import EvaluatorAgent, EvaluatorUnavailable
 from backend.app.agents.llm import LLM
+from eval.rule_baseline import rule_score
 from eval.metrics import cluster_bootstrap_ci, mean_absolute_error, mean_bias, quadratic_weighted_kappa, to_levels
 
 SEED, N_BOOT = 42, 2000
@@ -111,6 +112,17 @@ def llm_alive(llm):
     return bool(llm.chat("Reply with OK.", "ping", temperature=0.0, max_tokens=5))
 
 
+def grade(agent, *args, **kwargs):
+    """Như agent.score(), nhưng câu LLM trả lời sai định dạng thì điểm là None. Dừng hẳn nếu mất LLM."""
+    try:
+        return agent.score(*args, **kwargs)
+    except EvaluatorUnavailable as exc:
+        if not agent.llm.available() or not llm_alive(agent.llm):
+            raise SystemExit("Mất kết nối LLM. Dừng; chạy lại lệnh này để tiếp tục.")
+        return {**dict.fromkeys(CRITERIA), "s_interview": None, "answer_status": "uncertain",
+                "rationale": str(exc), "source": "unavailable"}
+
+
 def run_config(agent, df, config, key, path):
     done = load_rows(path, key)
     todo = [r for r in df.itertuples() if r.id not in done]
@@ -121,14 +133,9 @@ def run_config(agent, df, config, key, path):
             f.write("\n")   # tách khỏi dòng có thể đang ghi dở; dòng trống được bỏ qua khi đọc
         for n, r in enumerate(todo, 1):
             t = time.time()
-            res = agent.score(r.question, r.student_answer, jd_skills=list(JD_SKILLS), seniority=SENIORITY,
-                              reference_answer=r.instructor_answer if CONFIGS[config] else None,
-                              allow_heuristic_fallback=False)
+            res = grade(agent, r.question, r.student_answer, jd_skills=list(JD_SKILLS), seniority=SENIORITY,
+                        reference_answer=r.instructor_answer if CONFIGS[config] else None)
             sec = time.time() - t
-            if res["source"] == "heuristic":
-                raise SystemExit("Evaluator chuyển sang chấm theo luật vì không gọi được LLM. Dừng.")
-            if res["source"] == "unavailable" and not llm_alive(agent.llm):
-                raise SystemExit("Mất kết nối LLM. Dừng; chạy lại lệnh này để tiếp tục.")
             f.write(json.dumps({"id": r.id, "key": key, "score": res["s_interview"], "source": res["source"],
                                 "status": res["answer_status"], "rationale": res["rationale"], "sec": round(sec, 2),
                                 **{c: res[c] for c in CRITERIA}}, ensure_ascii=False) + "\n")
@@ -244,11 +251,11 @@ def report(df, rows, systems, res, meta):
         "- Dataset: [nkazi/MohlerASAG](https://huggingface.co/datasets/nkazi/MohlerASAG), `raw`, `open_ended`, CC BY 4.0",
         f"- Số câu: lấy {meta['n_sample']}/{meta['n_total']} (seed {SEED}), so sánh trên {len(df)} câu mà cả hai cấu hình đều chấm được, thuộc {df['question'].nunique()} câu hỏi",
         "- Câu LLM không chấm được: " + ", ".join(f"{k} {v}" for k, v in meta["errors"].items()) + " (không gán 0 điểm, đã loại khỏi phép so sánh)",
-        f"- Cấu hình: `jd_skills=[]`, `seniority=\"{SENIORITY}\"`, `allow_heuristic_fallback=False`",
+        f"- Cấu hình: `jd_skills=[]`, `seniority=\"{SENIORITY}\"`",
         "- Tốc độ trung vị: " + ", ".join(f"{k} {num(v)} giây/câu" for k, v in meta["sec"].items()),
         f"- Ngày: {datetime.now():%Y-%m-%d}", "",
         "## Kết quả chính: như lúc phỏng vấn thật, không có đáp án mẫu", "",
-        *table(res, [("main", f"**Evaluator ({meta['model']['model']})**"), ("rule", "Chấm theo luật có sẵn"),
+        *table(res, [("main", f"**Evaluator ({meta['model']['model']})**"), ("rule", "Chấm theo luật (đếm từ, khớp từ khóa)"),
                      ("length", "Độ dài câu trả lời"), ("median", f"Luôn đoán trung vị ({num(float(np.median(human)))})"),
                      ("human_human", "Người chấm 1 và người chấm 2 (mốc tham chiếu)")]), "",
         "\"Luôn đoán trung vị\" chỉ có nghĩa với MAE. Độ lệch ở hàng cuối là người 2 trừ người 1.", "",
@@ -314,9 +321,8 @@ def main():
 
     ok = {c: {i for i in df["id"] if rows[c][i]["score"] is not None} for c in CONFIGS}
     both = df[df["id"].isin(ok["main"] & ok["reference"])].reset_index(drop=True)
-    rule = EvaluatorAgent(use_llm=False)
     systems = {c: [rows[c][i]["score"] for i in both["id"]] for c in CONFIGS}
-    systems["rule"] = [rule.score(q, s, list(JD_SKILLS), seniority=SENIORITY)["s_interview"]
+    systems["rule"] = [rule_score(q, s, JD_SKILLS)["s_interview"]
                        for q, s in zip(both["question"], both["student_answer"])]
     res = summarize(both, systems)
     meta = {"model": info, "commit": git_commit(), "prompt_sha": sha(evaluator_module.EVALUATOR_PROMPT),

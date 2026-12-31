@@ -3,10 +3,14 @@ import json
 import os
 import sys
 
+import pytest
+
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from backend.app.agents.evaluator import EvaluatorAgent
+from backend.app.agents.evaluator import EvaluatorAgent, EvaluatorUnavailable
 from backend.app.agents.llm import LLM
+
+pytestmark = pytest.mark.real_evaluator
 
 
 class _MockLLM(LLM):
@@ -34,7 +38,7 @@ def test_weighted_scoring_and_evidence_verification():
             "accuracy": 0.75,
         })
     ])
-    ev = EvaluatorAgent(llm=llm, use_llm=True)
+    ev = EvaluatorAgent(llm=llm)
     ans = "We added Redis caching and reduced p99 latency from 800ms to 120ms."
     res = ev.score(
         "How did you optimize latency?",
@@ -79,7 +83,7 @@ def test_dont_know_and_low_accuracy_gating():
             "accuracy": 0.25,
         }),
     ])
-    ev = EvaluatorAgent(llm=llm, use_llm=True)
+    ev = EvaluatorAgent(llm=llm)
 
     r1 = ev.score("Explain locking.", "I don't know, haven't tried it before.")
     assert r1["s_interview"] == 0.0
@@ -89,12 +93,16 @@ def test_dont_know_and_low_accuracy_gating():
     assert r2["s_interview"] <= 0.35
 
 
-def test_retry_and_unavailable_mode_for_mohler():
-    llm = _MockLLM(["not valid json", '{"relevance": 0.5}'])
-    ev = EvaluatorAgent(llm=llm, use_llm=True)
+@pytest.mark.parametrize("available, reply", [(False, ""), (True, ""), (True, "not valid json"), (True, '{"relevance": 0.5}')])
+def test_no_score_without_a_valid_llm_reply(available, reply):
+    llm = _MockLLM([reply, reply])
+    llm.available = lambda: available
+    with pytest.raises(EvaluatorUnavailable):
+        EvaluatorAgent(llm=llm).score("What is a binary tree?", "A tree with at most two children.")
+    assert len(llm.calls) == (2 if available else 0)
 
-    res = ev.score("What is a binary tree?", "A tree with at most two children.", allow_heuristic_fallback=False)
-    assert len(llm.calls) == 2
-    assert res["source"] == "unavailable"
-    assert res["s_interview"] is None
-    assert res["review_required"] is True
+
+def test_empty_answer_is_zero_without_calling_the_llm():
+    llm = _MockLLM([])
+    assert EvaluatorAgent(llm=llm).score("Q?", "  ")["s_interview"] == 0.0
+    assert llm.calls == []

@@ -321,3 +321,24 @@ def test_saved_report_keeps_the_matched_skills(client):
     saved = client.get(f"/api/v1/fusion/{sid}").json()["explain"]
     assert "1 kỹ năng khớp" in saved["rationale"]
     assert saved["evidence"] == run["evidence"] and saved["screening_breakdown"] == run["screening_breakdown"]
+
+
+@pytest.mark.real_evaluator
+def test_answer_is_refused_and_can_be_resent_when_the_llm_is_down(client, monkeypatch):
+    from backend.app import main
+    from backend.app.agents.evaluator import EvaluatorAgent
+    monkeypatch.setattr(main, "_llm", main.LLM(provider="rule"))
+    jid = _mk_job(client)
+    cid = _mk_resume(client, jid)["candidate_id"]
+    sid = client.post("/api/v1/interview/start", json={"candidate_id": cid, "job_id": jid, "max_questions": 2}).json()["session_id"]
+    send = lambda: client.post(f"/api/v1/interview/{sid}/answer", json={"text": "I built a Spark pipeline."})
+    saved = lambda: [t["speaker"] for t in client.get(f"/api/v1/interview/{sid}/transcript").json()["transcript"]]
+    for _ in range(2):
+        response = send()
+        assert response.status_code == 503 and "chấm" in response.json()["detail"]
+        assert saved() == ["agent"]   # không lưu câu trả lời chưa chấm, không sang câu mới
+    assert client.post("/api/v1/test/evaluator", json={"input": "I built a Spark pipeline."}).json()["ok"] is False
+
+    monkeypatch.setattr(EvaluatorAgent, "score", lambda self, *a, **k: {"s_interview": 0.75, "rationale": "ok"})
+    assert send().status_code == 200
+    assert saved() == ["agent", "candidate", "agent"]
