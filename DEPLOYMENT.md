@@ -24,7 +24,7 @@ Mở http://localhost:3000. Lần đầu phải tải nhiều GB nên lệnh `up
 | Phần | Cách chạy |
 |---|---|
 | Xếp hạng CV | ConFit v2 mặc định, có sẵn Greedy + SBERT, Neural Ranker, FSE-GNN-PJF |
-| Câu hỏi và chấm điểm | Ollama `gemma3:4b` trên GPU |
+| Câu hỏi và chấm điểm | Ollama `qwen3:4b-instruct-2507-q4_K_M` trên GPU |
 | Đọc câu hỏi, chép lời | Piper và Whisper `base` trên CPU |
 | Điểm độ tự tin | E2 + eGeMAPS trên GPU, chạy sau khi phỏng vấn kết thúc |
 
@@ -73,7 +73,7 @@ Mọi khác biệt nằm trong `infra/.env`. Sửa xong chạy lại `docker com
 COMPOSE_PROFILES=llm
 ```
 
-Lần đầu Docker tải image Ollama và model `gemma3:4b` (vài GB). Theo dõi bằng `docker compose logs -f ollama-pull`.
+Lần đầu Docker tải image Ollama và model `qwen3:4b-instruct-2507-q4_K_M` (vài GB). Theo dõi bằng `docker compose logs -f ollama-pull`.
 
 ### Máy cá nhân, dùng Ollama có sẵn
 

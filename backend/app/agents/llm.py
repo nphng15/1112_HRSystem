@@ -135,7 +135,7 @@ class LLM:
 
         # giữ tương thích: model/base_url/api_key có thể override env
         self.model = model or os.environ.get(
-            "HR_LLM_MODEL") or os.environ.get("HR_OLLAMA_MODEL", "gemma3:4b")
+            "HR_LLM_MODEL") or os.environ.get("HR_OLLAMA_MODEL", "qwen3:4b-instruct-2507-q4_K_M")
         self.base_url = base_url or os.environ.get(
             "HR_LLM_BASE_URL") or os.environ.get("OLLAMA_HOST", "http://localhost:11434")
         self.api_key = (
