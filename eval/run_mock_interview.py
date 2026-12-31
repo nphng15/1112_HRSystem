@@ -13,6 +13,7 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from eval import run_eval_f1k as f1k, run_eval_interview as base
+from backend.app.agents.evaluator import EvaluatorUnavailable
 from backend.app.agents.graph import InterviewEngine
 from backend.app.agents.llm import LLM
 from backend.app.agents.state import new_state
@@ -77,11 +78,12 @@ def run(name):
         state = new_state(f"mock-{cand}", "Junior Software Engineer (CS fundamentals)", "", jd_skills=SKILLS, max_questions=len(QUESTIONS))
         engine.start(state)
         for q, (answer, expected, kind) in zip(QUESTIONS, script):
-            engine.answer(state, answer)
+            try:
+                engine.answer(state, answer)
+            except EvaluatorUnavailable:
+                raise SystemExit(f"{name} không chấm được câu: {q}")
             turn = [t for t in state["transcript"] if t["speaker"] == "candidate"][-1]
             sc = turn["scores"]
-            if sc.get("source") in ("heuristic", "unavailable"):
-                raise SystemExit(f"{name} không chấm được câu: {q}")
             s = sc["s_interview"]
             ok = {"cao": s >= 0.6, "thấp": s <= 0.35, "giữa": None}[expected]
             out.append({"llm": name, "candidate": cand, "question": q, "answer": answer, "kind": kind, "expected": expected, "score": s,

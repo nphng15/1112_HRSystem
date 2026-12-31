@@ -15,6 +15,8 @@ from backend.app.agents.llm import LLM
 from eval import run_eval_interview as ev
 from eval.metrics import cluster_bootstrap_ci, mean_absolute_error, mean_bias, quadratic_weighted_kappa, to_levels
 
+pytestmark = pytest.mark.real_evaluator
+
 REPLY = json.dumps({"answer_status": "answered", "evidence_quote": "", "rationale": "r",
                     "relevance": 1, "completeness": 1, "coherence": 1, "accuracy": 1})
 
@@ -122,7 +124,7 @@ def test_stops_when_llm_is_gone(tmp_path):
     assert ev.load_rows(path, "K") == {}   # không ghi câu nào là "không chấm được"
     offline = agent(lambda *a, **k: "")
     offline.llm.available = lambda: False
-    with pytest.raises(SystemExit, match="chấm theo luật"):
+    with pytest.raises(SystemExit, match="Mất kết nối"):
         ev.run_config(offline, frame(), "main", "K", path)
 
 

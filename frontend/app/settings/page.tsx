@@ -58,7 +58,7 @@ const PROVIDERS: Record<
   },
   rule: {
     label: "Không dùng LLM",
-    hint: "Dùng câu hỏi mẫu và chấm theo quy tắc. Chỉ dùng để chạy thử.",
+    hint: "Chỉ có câu hỏi mẫu. Không chấm được câu trả lời phỏng vấn.",
     needKey: false,
     needUrl: false,
     ph: {},
@@ -178,8 +178,8 @@ export default function SettingsPage() {
       });
       await load();
       const updated = await getLLMConfig();
-      setMsgErr(!updated.available && provider !== "rule");
-      setMsg(provider === "rule" ? "Đã lưu. Hệ thống dùng câu hỏi mẫu và chấm theo quy tắc." : updated.available ? `Đã lưu. Đang dùng ${updated.backend}.` : "Đã lưu nhưng chưa kết nối được LLM. Kiểm tra địa chỉ, API key và tên mô hình.");
+      setMsgErr(!updated.available);
+      setMsg(provider === "rule" ? "Đã lưu. Không có LLM nên hệ thống không chấm được câu trả lời phỏng vấn." : updated.available ? `Đã lưu. Đang dùng ${updated.backend}.` : "Đã lưu nhưng chưa kết nối được LLM. Kiểm tra địa chỉ, API key và tên mô hình.");
     } catch (e: any) {
       setMsgErr(true);
       setMsg(e.message);
@@ -230,8 +230,8 @@ export default function SettingsPage() {
           <p className="mt-1 text-slate-400">
             Dùng để đặt câu hỏi và chấm nội dung câu trả lời. {cfg && (cfg.available
               ? `Đang dùng ${cfg.backend}.`
-              : cfg.provider === "rule" ? "Đang dùng câu hỏi mẫu và chấm theo quy tắc, không dùng LLM."
-              : "Không thể kết nối với LLM. Hệ thống tạm dùng câu hỏi mẫu và chấm theo quy tắc.")}
+              : cfg.provider === "rule" ? "Không dùng LLM nên không chấm được câu trả lời phỏng vấn."
+              : "Không thể kết nối với LLM. Ứng viên chưa gửi được câu trả lời cho tới khi kết nối lại.")}
           </p>
         </div>
         <form onSubmit={apply} className="space-y-4">

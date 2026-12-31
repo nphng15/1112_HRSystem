@@ -44,7 +44,7 @@ Cần **3 terminal** (hoặc 3 tab trong Windows Terminal / VS Code).
 ```bash
 ollama serve
 ```
-> Giữ chạy. Nếu không cần interview thật (chỉ test API/FE), có thể bỏ — backend fallback `rule`.
+> Giữ chạy. Nếu không cần interview thật (chỉ test API/FE), có thể bỏ. Không có LLM thì hệ thống báo lỗi khi ứng viên gửi câu trả lời.
 
 ### Terminal 2 — Backend FastAPI
 ```bash

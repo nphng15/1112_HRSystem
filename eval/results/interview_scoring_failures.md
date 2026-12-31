@@ -35,5 +35,5 @@ Ghi lại để tra cứu và chuẩn bị trả lời câu hỏi. Phần cải 
 - Đã dùng công thức chia đều 4 tiêu chí, model mặc định là `qwen3:4b-instruct-2507-q4_K_M` (thay `gemma3:4b`), không hiệu chỉnh. Số tương ứng trên 200 câu cuối: MAE 0,182, QWK 0,402.
 - Đã thử trọn luồng với Qwen: nạp CV, xếp hạng, phỏng vấn dạng chữ, chấm, tổng hợp điểm, xuất báo cáo. Chưa thử phỏng vấn video với Qwen.
 - Phỏng vấn giả lập mới với Gemini và công thức 4 tiêu chí: 22/22 câu đạt ngưỡng đã đặt; transcript do tác giả soạn nên chỉ là kiểm tra chẩn đoán.
-- Khi LLM lỗi hoặc hết hạn mức, Evaluator âm thầm chấm theo luật có sẵn (đếm từ, khớp từ khóa); giao diện không báo.
+- Đã sửa: trước đây khi LLM lỗi hoặc hết hạn mức, Evaluator âm thầm chấm theo luật (đếm từ, khớp từ khóa). Nay hệ thống báo lỗi, không lưu câu đó và cho ứng viên gửi lại.
 - Hai mức chặn điểm (lạc đề tối đa 0,20; accuracy từ 0,25 trở xuống tối đa 0,35) có từ code cũ và không có nguồn. Với 4 tiêu chí, chúng giúp QWK từ 0,516 lên 0,565 nên được giữ.

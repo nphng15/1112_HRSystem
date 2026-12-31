@@ -19,7 +19,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-from backend.app.agents.evaluator import EvaluatorAgent
+from backend.app.agents.evaluator import EvaluatorAgent, EvaluatorUnavailable
 from backend.app.agents.llm import LLM
 
 
@@ -199,10 +199,10 @@ def main():
     with open(args.out, "w", encoding="utf-8") as f:
         for cid, question, good, bad, style in CASES:
             for label, answer in (("correct", good), ("misleading", bad)):
-                r = agent.score(question, answer, jd_skills=[], seniority="mid",
-                                allow_heuristic_fallback=False)
-                if r.get("source") != "llm":
-                    raise SystemExit(f"LLM không chấm được {cid}/{label}: {r.get('rationale')}")
+                try:
+                    r = agent.score(question, answer, jd_skills=[], seniority="mid")
+                except EvaluatorUnavailable as exc:
+                    raise SystemExit(f"LLM không chấm được {cid}/{label}: {exc}")
                 row = {"case_id": cid, "style": style, "label": label,
                        "question": question, "answer": answer,
                        "accuracy": r["accuracy"], "completeness": r["completeness"],

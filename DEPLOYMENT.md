@@ -50,7 +50,7 @@ docker compose up -d --build
 
 Mở http://localhost:3000. API docs ở http://localhost:3000/docs.
 
-Mặc định không chạy LLM: phần phỏng vấn dùng câu hỏi theo luật. Để có LLM, chọn một cấu hình bên dưới.
+Cấu hình mặc định chưa chạy LLM. Xếp hạng CV vẫn dùng được, nhưng **phỏng vấn cần LLM**: không có LLM thì hệ thống báo lỗi và không nhận câu trả lời. Chọn một cấu hình LLM bên dưới.
 
 ## Các thành phần
 
@@ -179,7 +179,7 @@ docker compose cp backend:/tmp/backup.db ./hr_backup.db
 
 | Kết quả | Ý nghĩa |
 |---|---|
-| `"llm":"rule"` | Không gọi được LLM. Kiểm tra `ollama-pull` đã xong hoặc `HR_OLLAMA_URL` |
+| `"llm":"rule"` | Không gọi được LLM nên không chấm được phỏng vấn. Kiểm tra `ollama-pull` đã xong hoặc `HR_OLLAMA_URL` |
 | `"embedder":"hashing"` | Không nạp được SBERT, điểm xếp hạng kém chính xác hơn |
 | `"stt":"unavailable"` | Không nạp được Whisper, chỉ trả lời được bằng chữ |
 

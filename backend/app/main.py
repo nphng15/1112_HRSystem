@@ -12,7 +12,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query, Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 import pandas as pd
@@ -32,6 +32,7 @@ from backend.app.rag.baseline_matching import TFIDFBaselineMatcher
 from backend.app.rag.keyword_baseline import KeywordBaselineMatcher
 from backend.app.rag.fusion import (
     fuse_scores, build_explainability, DISCREPANCY_THRESHOLD_PCT)
+from backend.app.agents.evaluator import EvaluatorAgent, EvaluatorUnavailable
 from backend.app.agents.graph import InterviewEngine, counts_in_score
 from backend.app.agents.inspector import cv_injection_excerpt
 from backend.app.agents.state import SUSPECTED
@@ -71,6 +72,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(EvaluatorUnavailable)
+async def evaluator_unavailable(request: Request, exc: EvaluatorUnavailable):
+    logging.getLogger(__name__).error("Evaluator: %s", exc)
+    return JSONResponse(status_code=503, content={
+        "detail": "Hệ thống chưa chấm được câu trả lời nên chưa lưu câu này. Hãy thử gửi lại sau ít phút."})
 
 _VALID_RANKERS = ("greedy", "neural", "fsegnn-pjf", "confit-v2")
 _DEFAULT_NEURAL_CE_PATH = os.path.abspath(
@@ -1518,8 +1526,7 @@ def run_test(module: str, body: TestIn):
             return _res(True, module, v)
 
         if module == "evaluator":
-            from backend.app.agents.evaluator import EvaluatorAgent
-            ev = EvaluatorAgent(llm=_llm, use_llm=_llm.available())
+            ev = EvaluatorAgent(llm=_llm)
             s = ev.score(p.get("question", "Tell me about your experience."),
                          inp, p.get("jd_skills", []))
             return _res(True, module, s)
