@@ -2,6 +2,8 @@
 
 **Kết quả benchmark cuối mới nhất (200 câu trả lời Mohler):** xem [`interview_scoring_final200.md`](interview_scoring_final200.md). Các kết quả 126 câu và phân tích hiệu chỉnh bên dưới là giai đoạn thăm dò.
 
+**Lưu ý:** các dòng trọng số 35/30/20/15 bên dưới chỉ lưu dấu vết bản cài đặt cũ trong thăm dò; công thức đó không có cơ sở, không được dùng làm baseline hay đề xuất trong benchmark cuối.
+
 ## 1. Mục tiêu
 
 Ở phiên bản đầu, câu trả lời được chấm bằng `gemma3:4b` theo bốn tiêu chí với trọng số 35/30/20/15 chọn theo kinh nghiệm, chưa có thước đo để kiểm chứng. Nghiên cứu dùng một bộ dữ liệu có điểm của người chấm để chọn mô hình và cách tính điểm. Cấu hình được chọn sau đó tự chấm câu trả lời mới, không cần điểm của người.

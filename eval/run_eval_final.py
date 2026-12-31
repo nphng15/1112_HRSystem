@@ -1,4 +1,4 @@
-"""Đo cấu hình cuối trên 200 câu Mohler chưa từng dùng để chọn mô hình, công thức hay hiệu chỉnh.
+"""Đo các model với cùng công thức hệ thống trên 200 câu trả lời Mohler chưa dùng.
 
     python eval/run_eval_final.py score  --data data/mohler/raw-oe-00001.parquet --llm ollama:gemma3:4b
     python eval/run_eval_final.py score  --data data/mohler/raw-oe-00001.parquet --llm ollama:qwen3:4b-instruct-2507-q4_K_M
@@ -6,7 +6,7 @@
     python eval/run_eval_final.py report --data data/mohler/raw-oe-00001.parquet
 
 Chốt trước khi chấm: điểm là s_interview của hệ thống (chia đều bốn tiêu chí, hai luật chặn), không hiệu chỉnh.
-So sánh chính: Gemini với công thức hệ thống và Gemma với 35/30/20/15 (phiên bản ban đầu). Độ đo chính: MAE và QWK.
+So sánh các model bằng cùng công thức 4 tiêu chí. Công thức 35/30/20/15 không dùng làm baseline vì trọng số đó không có cơ sở.
 Câu trả lời là mới, nhưng câu hỏi có thể trùng với các lần đo trước; không có tham số nào được học từ chúng.
 """
 import argparse
@@ -61,8 +61,7 @@ def report(data):
             raise SystemExit(f"{label}: còn {missing} câu chưa chấm.")
     df = df[[all(r[i]["score"] is not None for r in rows.values()) for i in df["id"]]].reset_index(drop=True)
     for label, r in rows.items():
-        systems[f"{label}, 35/30/20/15"] = np.array([base.old_score(r[i], r[i]["status"]) for i in df["id"]])
-        systems[f"{label}, hệ thống (4 tiêu chí)"] = np.array([r[i]["score"] for i in df["id"]])
+        systems[f"{label}, 4 tiêu chí"] = np.array([r[i]["score"] for i in df["id"]])
     names = list(systems)
     main_table, diff_table = cal.measure(df, systems, [(b, a) for i, a in enumerate(names) for b in names[i + 1:]])
     print(f"## {len(df)} câu mới, {df['question'].nunique()} câu hỏi")
