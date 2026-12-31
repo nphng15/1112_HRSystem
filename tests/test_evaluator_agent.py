@@ -47,8 +47,8 @@ def test_weighted_scoring_and_evidence_verification():
     assert res["source"] == "llm"
     assert res["evidence_verified"] is True
     assert res["review_required"] is False
-    # 0.35*0.75 + 0.30*0.75 + 0.20*1.0 + 0.15*1.0 = 0.8375
-    assert res["s_interview"] == 0.8375
+    # (accuracy 0.75 + completeness 0.75 + relevance 1.0 + coherence 1.0) / 4
+    assert res["s_interview"] == 0.875
     assert llm.calls[0]["json_mode"] is True
     # Answer must live in user JSON, never interpolated into system prompt
     assert "800ms" not in llm.calls[0]["system"]

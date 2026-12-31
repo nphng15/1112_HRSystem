@@ -42,7 +42,7 @@ services:
     image: ollama/ollama:latest
     environment:
       OLLAMA_HOST: http://ollama:11434
-      MODEL: ${HR_LLM_MODEL:-gemma3:4b}
+      MODEL: ${HR_LLM_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
     entrypoint: ["/bin/sh", "-ec"]
     command: ['ollama show "$$MODEL" >/dev/null 2>&1 || ollama pull "$$MODEL"']
     depends_on:
@@ -65,7 +65,7 @@ services:
       HR_WHISPER_DEVICE: cpu
       HF_HUB_OFFLINE: "1"
       HR_LLM_PROVIDER: ollama
-      HR_LLM_MODEL: ${HR_LLM_MODEL:-gemma3:4b}
+      HR_LLM_MODEL: ${HR_LLM_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
       OLLAMA_HOST: http://ollama:11434
     volumes:
       - hr_data:/app/data

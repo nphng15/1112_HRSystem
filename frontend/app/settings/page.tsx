@@ -23,10 +23,10 @@ const PROVIDERS: Record<
 > = {
   ollama: {
     label: "Ollama (trên máy)",
-    hint: "Chạy mô hình trên máy chủ, ví dụ gemma3:4b hoặc qwen2.5:3b.",
+    hint: "Chạy mô hình trên máy chủ, ví dụ qwen3:4b-instruct-2507-q4_K_M hoặc gemma3:4b.",
     needKey: false,
     needUrl: true,
-    ph: { url: "http://localhost:11434", model: "gemma3:4b" },
+    ph: { url: "http://localhost:11434", model: "qwen3:4b-instruct-2507-q4_K_M" },
   },
   lmstudio: {
     label: "LM Studio",
