@@ -45,6 +45,23 @@ def _is_dont_know(text: str) -> bool:
                 or (len(words) <= 15 and _NO_EXPERIENCE_RE.search(opening)))
 
 
+# Xin làm rõ câu hỏi, chưa trả lời. "which part" chỉ tính khi là câu hỏi, vì câu trả lời kỹ thuật cũng hay có cụm này.
+_CLARIFICATION_RE = re.compile(
+    r"\b(?:could|can|would)\s+you\s+(?:please\s+)?(?:clarify|specify|rephrase|repeat|narrow(?:\s+down)?"
+    r"|elaborate\s+on\s+what|explain\s+(?:the|your)\s+question)\b"
+    r"|\bwhat\s+do\s+you\s+mean\b"
+    r"|\bdo\s+you\s+want\s+me\s+to\s+(?:explain|focus\s+on|cover)\b"
+    r"|\bwhich\s+(?:aspect|part|topic|area|detail)\b[^.?]*\?"
+    r"|làm\s+rõ\s+(?:câu\s+hỏi|giúp)|khía\s+cạnh\s+nào",
+    re.IGNORECASE,
+)
+
+
+def _is_clarification(text: str) -> bool:
+    text = text or ""
+    return len(text.split()) <= 30 and bool(_CLARIFICATION_RE.search(text))
+
+
 _IMPERATIVE_RE = re.compile(
     r"\b(?:describe|explain|tell|walk|give|share|compare|discuss|outline|talk)\b", re.IGNORECASE)
 
@@ -93,21 +110,48 @@ def _format_eval_feedback(last_ans: Optional[dict]) -> str:
     return f"Scores: {summary}\nEvaluator rationale: {rat or 'n/a'}"
 
 
-def _next_uncovered_skill(state: InterviewState) -> str:
-    asked_text = " ".join(
-        t.get("content", "").lower()
-        for t in state.get("transcript", [])
-        if t.get("speaker") == "agent"
-    )
-    ordered = (
-        (state.get("must_have") or [])
-        + [s for s in (state.get("jd_skills") or []) if s not in (state.get("must_have") or [])]
-        + (state.get("nice_to_have") or [])
-    )
-    for s in ordered:
-        if s.lower() not in asked_text:
-            return s
-    return ordered[0] if ordered else "core role responsibilities"
+def _ordered_skills(state: InterviewState) -> List[str]:
+    """Kỹ năng theo thứ tự ưu tiên: bắt buộc, còn lại trong JD, ưu tiên thêm. Bỏ trùng không phân biệt hoa thường."""
+    out, seen = [], set()
+    for s in (state.get("must_have") or []) + (state.get("jd_skills") or []) + (state.get("nice_to_have") or []):
+        key = s.strip().lower()
+        if key and key not in seen:
+            seen.add(key)
+            out.append(s)
+    return out
+
+
+def _covered_skills(state: InterviewState) -> List[str]:
+    """Kỹ năng đã hỏi. Phiên mở trước khi có `covered_skills` thì dò theo nội dung câu hỏi."""
+    if state.get("covered_skills"):
+        return list(state["covered_skills"])
+    asked = " ".join(t.get("content", "").lower() for t in state.get("transcript", []) if t.get("speaker") == "agent")
+    return [s for s in _ordered_skills(state) if s.lower() in asked]
+
+
+def _uncovered(state: InterviewState, skills: List[str]) -> List[str]:
+    covered = {s.strip().lower() for s in _covered_skills(state)}
+    return [s for s in skills if s.strip().lower() not in covered]
+
+
+def _planned_skills(state: InterviewState) -> List[str]:
+    """Kỹ năng phải hỏi trong phiên. Chừa khoảng 1/3 số câu để hỏi thêm; nhiều kỹ năng bắt buộc thì vẫn chừa 1 câu."""
+    total = int(state.get("max_questions", 6))
+    size = max(total - total // 3, len(state.get("must_have") or []))
+    return _ordered_skills(state)[:max(1, min(size, total - 1))]
+
+
+def _take_next_skill(state: InterviewState) -> str:
+    """Chọn kỹ năng chưa hỏi kế tiếp và ghi nhận là đã hỏi."""
+    ordered = _ordered_skills(state)
+    target = (_uncovered(state, ordered) or ordered or ["core role responsibilities"])[0]
+    covered = _covered_skills(state)
+    if target.strip().lower() not in {s.strip().lower() for s in covered}:
+        covered.append(target)
+    state["covered_skills"] = covered
+    state["current_skill"] = target
+    state["followup_streak"] = 0
+    return target
 
 
 class InterviewerAgent:
@@ -116,21 +160,32 @@ class InterviewerAgent:
         self._asked: set = set()
 
     def _decide_strategy(self, state: InterviewState, last_ans: Optional[dict]) -> tuple[str, str]:
-        """Hướng 1: Evaluator-guided adaptive follow-up controller."""
+        """Chọn kiểu câu hỏi theo điểm câu trước và số câu còn lại so với số kỹ năng chưa hỏi."""
         if not last_ans:
-            target = _next_uncovered_skill(state)
-            state["followup_streak"] = 0
+            target = _take_next_skill(state)
             return (
                 "OPENING",
                 f"OPENING: Ask an engaging first question targeting must-have skill '{target}', grounded in the candidate's CV background.",
             )
 
         if not last_ans.get("content", "").strip() or _is_dont_know(last_ans["content"]):
-            target = _next_uncovered_skill(state)
-            state["followup_streak"] = 0
+            target = _take_next_skill(state)
             return (
                 "MOVE_ON_NEW_TOPIC",
                 f"MOVE_ON_NEW_TOPIC: The candidate honestly said they do not know or haven't tried the previous topic. Do NOT ask any more follow-up questions about that topic or mention it again. Briefly say 'No problem, let's move on.' and ask a fresh question about a DIFFERENT requirement: '{target}'.",
+            )
+
+        streak = int(state.get("followup_streak", 0))
+        current = state.get("current_skill") or "the previous topic"
+        remaining = int(state.get("max_questions", 6)) - int(state.get("question_count", 0))
+        pending = _uncovered(state, _planned_skills(state))
+        can_stay = remaining > len(pending)   # mỗi kỹ năng chưa hỏi được giữ lại ít nhất một câu
+
+        if can_stay and streak < 1 and _is_clarification(last_ans["content"]):
+            state["followup_streak"] = streak + 1
+            return (
+                "FOLLOW_UP_PROBE",
+                f"FOLLOW_UP_PROBE (clarification): The candidate asked for clarification and has not answered yet. Do NOT say 'you mentioned ...'. Rephrase and narrow your previous question about '{current}' concretely.",
             )
 
         sc = last_ans.get("scores") or {}
@@ -138,9 +193,8 @@ class InterviewerAgent:
         acc = float(sc.get("accuracy", 0.7))
         rel = float(sc.get("relevance", 0.7))
         overall = float(sc.get("s_interview", (comp + acc + rel) / 3.0))
-        streak = int(state.get("followup_streak", 0))
 
-        if streak < 2 and (comp < 0.65 or acc < 0.65 or rel < 0.60):
+        if can_stay and streak < (1 if pending else 2) and (comp < 0.65 or acc < 0.65 or rel < 0.60):
             state["followup_streak"] = streak + 1
             weak = []
             if comp < 0.65:
@@ -151,48 +205,29 @@ class InterviewerAgent:
                 weak.append("partially off-target answer")
             return (
                 "FOLLOW_UP_PROBE",
-                f"FOLLOW_UP_PROBE ({', '.join(weak)}): Do NOT switch topics yet. Quote or reference a concrete detail from the candidate's last answer and ask a sharp follow-up to clarify the gap noted by the evaluator.",
+                f"FOLLOW_UP_PROBE ({', '.join(weak)}): Stay on '{current}'. Reference ONLY details actually stated in the candidate's last answer and ask a sharp follow-up to clarify the gap noted by the evaluator.",
             )
 
-        if streak == 0 and overall >= 0.78:
+        if can_stay and streak == 0 and overall >= 0.78:
             state["followup_streak"] = 1
             return (
                 "DEEPEN_TRADE_OFF",
-                f"DEEPEN_TRADE_OFF: The candidate answered well. Ask ONE deeper follow-up building directly on their last answer (edge cases, failure modes, scaling tradeoffs, or architectural decisions suited for '{state.get('seniority', 'mid')}' level).",
+                f"DEEPEN_TRADE_OFF: The candidate answered well on '{current}'. Ask ONE deeper follow-up building directly on their last answer (edge cases, failure modes, scaling tradeoffs, or architectural decisions suited for '{state.get('seniority', 'mid')}' level).",
             )
 
-        target = _next_uncovered_skill(state)
-        state["followup_streak"] = 0
+        target = _take_next_skill(state)
         return (
             "NEXT_SKILL",
             f"NEXT_SKILL: Transition smoothly to the next uncovered requirement '{target}' (or role-fit using company context), ideally linking back to their CV or earlier answer.",
         )
 
     def _fallback_question(self, state: InterviewState) -> str:
-        """Sinh câu hỏi theo template khi LLM offline — lọc bỏ câu văn dài/non-skill."""
-        asked = set()
-        for t in state.get("transcript", []):
-            if t.get("speaker") == "agent":
-                for s in (state.get("jd_skills") or []):
-                    if s.lower() in t.get("content", "").lower():
-                        asked.add(s.lower())
-
-        def _is_clean_skill(s: str) -> bool:
-            s = (s or "").strip()
-            if not s or len(s.split()) > 5 or len(s) > 40:
-                return False
-            # Tránh chèn câu tiếng Việt dài vào template tiếng Anh
-            return s.isascii()
-
-        ordered = (state.get("must_have") or []) + \
-                  [s for s in (state.get("jd_skills") or [])
-                   if s not in (state.get("must_have") or [])] + \
-                  (state.get("nice_to_have") or [])
-        clean_ordered = [s.strip() for s in ordered if _is_clean_skill(s)]
-        pool = [s for s in clean_ordered if s.lower() not in asked] or clean_ordered or ["your technical experience"]
-        skill = random.choice(pool)
-        tmpl = random.choice(_OPEN_TEMPLATES)
-        return tmpl.format(skill=skill)
+        """Câu mẫu khi LLM không trả về câu hỏi hợp lệ. Hỏi đúng kỹ năng vừa chọn; đang hỏi thêm thì sang kỹ năng mới."""
+        skill = (_take_next_skill(state) if state.get("followup_streak") else state.get("current_skill") or "").strip()
+        # Không chèn câu dài hoặc tiếng Việt vào câu mẫu tiếng Anh.
+        if not skill or len(skill.split()) > 5 or len(skill) > 40 or not skill.isascii():
+            skill = "your technical experience"
+        return random.choice(_OPEN_TEMPLATES).format(skill=skill)
 
     def generate(self, state: InterviewState) -> str:
         """
@@ -200,7 +235,8 @@ class InterviewerAgent:
         """
         transcript = state.get("transcript", [])
         last_ans = next((t for t in reversed(transcript) if t.get("speaker") == "candidate"), None)
-        if last_ans and last_ans.get("flag_type") == "injection":
+        # Inspector nghi chèn lệnh và Evaluator thấy không có gì để chấm: hỏi lại câu cũ.
+        if last_ans and last_ans.get("flag_type") == "suspected" and not last_ans["scores"].get("s_interview"):
             return REDIRECT
 
         strategy, directive = self._decide_strategy(state, last_ans)

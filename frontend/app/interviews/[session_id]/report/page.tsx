@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
   getConfidence, type VideoScore, getEvaluation, getFusion, overrideScore, getExportMd, getAudioUrl,
+  getVideos, getVideoUrl, type SessionVideos,
 } from "@/lib/api";
 import type { Transcript, Evaluation, FusionResult, Explainability, InterviewSession, AnswerSignal } from "@/lib/types";
 import { Field, Loading, Modal, Notice, PageHeader, ScoreMix, AnswerFlag, isSuspected, personName, score } from "@/components/ui";
@@ -11,7 +12,7 @@ import { Field, Loading, Modal, Notice, PageHeader, ScoreMix, AnswerFlag, isSusp
 const ACTIONS: Record<string, string> = {
   contact_submitted: "Ứng viên gửi thông tin liên hệ", contact_reviewed: "Đối chiếu thông tin liên hệ",
   start_interview: "Tạo phiên", create_link: "Tạo liên kết", revoke_link: "Thu hồi liên kết", anti_cheat: "Đánh dấu cách nhập bất thường",
-  run_fusion: "Tính điểm tổng", override_score: "Sửa điểm tổng",
+  run_fusion: "Tính điểm tổng", override_score: "Sửa điểm",
 };
 
 /** Ghi chú do bộ chấm theo luật để lại; ghi chú của LLM giữ nguyên. */
@@ -40,6 +41,7 @@ export default function ReportPage() {
   const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [confidence, setConfidence] = useState<Record<string, VideoScore>>({});
+  const [videos, setVideos] = useState<SessionVideos | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -67,6 +69,7 @@ export default function ReportPage() {
         if (fu) setExplain(fu.explain);
       })
       .catch((e) => setErr(e.message));
+    getVideos(session_id).then(setVideos).catch(() => {}); // thiếu video thì báo cáo vẫn dùng được
   }, [session_id]);
 
   async function handleExport() {
@@ -92,6 +95,7 @@ export default function ReportPage() {
   const parts = explain?.screening_breakdown;
   const evaluations = new Map(data.evaluations.filter((e) => e.transcript_id).map((e) => [e.transcript_id!, e]));
   const signals = new Map((data.signals || []).map((s) => [s.transcript_id, s]));
+  const deadlines = new Map((videos?.videos || []).map((v) => [v.transcript_id, v.expires_at]));
   const flagged = data.transcript.filter((t) => t.injection_flag).length;
 
   return (
@@ -99,7 +103,7 @@ export default function ReportPage() {
       <PageHeader title={personName(data.session)} note={data.session.job_title}>
         <Link href="/interviews" className="btn-ghost">Về danh sách</Link>
         <button onClick={handleExport} disabled={exporting} className="btn-ghost">{exporting ? "Đang tải…" : "Tải báo cáo (.md)"}</button>
-        {f && <button onClick={() => setEditing(true)} className="btn-primary">Sửa điểm tổng</button>}
+        {f && <button onClick={() => setEditing(true)} className="btn-primary">Sửa điểm</button>}
       </PageHeader>
 
       {err && <Notice error onClose={() => setErr("")}>{err}</Notice>}
@@ -109,9 +113,10 @@ export default function ReportPage() {
       {flagged > 0 && <Notice error>{flagged} câu trả lời cần xem xét.</Notice>}
 
       {editing && (
-        <Override sessionId={session_id} onClose={() => setEditing(false)} onSaved={(fusion) => {
+        <Override sessionId={session_id} fusion={f!} onClose={() => setEditing(false)} onSaved={(fusion) => {
           setData((d) => d && { ...d, fusion });
           setEditing(false);
+          getEvaluation(session_id).then(setData).catch(() => {}); // lấy lại nhật ký thao tác
         }} />
       )}
 
@@ -121,15 +126,17 @@ export default function ReportPage() {
             <p className="mt-1 text-5xl font-semibold tabular-nums text-strong">{score(f.hr_override_score ?? f.s_final)}</p>
             {f.hr_override_score != null && (
               <p className="mt-2 text-amber-light">
-                {f.hr_overridden_by || "HR"} đã sửa từ {score(f.s_final)}. Lý do: {f.hr_override_reason || "không ghi"}
+                {f.hr_overridden_by || "HR"} đã sửa. Điểm tổng AI chấm: {score(f.s_final)}.{f.hr_override_reason && ` Lý do: ${f.hr_override_reason}`}
               </p>
             )}
-            <div className="mt-6"><ScoreMix {...f} tall /></div>
+            <div className="mt-6"><ScoreMix {...f} s_cv={f.hr_s_cv ?? f.s_cv} s_interview={f.hr_s_interview ?? f.s_interview} tall /></div>
             <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-              {([["CV", "bg-accent", f.s_cv, f.alpha], ["Phỏng vấn", "bg-amber", f.s_interview, f.beta]] as const).map(([label, color, value, weight]) => (
+              {([["CV", "bg-accent", f.hr_s_cv ?? f.s_cv, f.alpha, f.hr_s_cv != null && f.s_cv, f.hr_cv_reason],
+                ["Phỏng vấn", "bg-amber", f.hr_s_interview ?? f.s_interview, f.beta, f.hr_s_interview != null && f.s_interview, f.hr_interview_reason]] as const).map(([label, color, value, weight, ai, why]) => (
                 <div key={label}>
                   <dt className="flex items-center gap-2 text-slate-400"><i className={`h-2.5 w-2.5 rounded-sm ${color}`} />{label}</dt>
                   <dd className="tabular-nums"><b className="text-base font-semibold text-strong">{score(value)}</b> × {percent(weight)} = {score(value * weight)}</dd>
+                  {ai !== false && <dd className="text-xs text-amber-light">HR sửa, AI chấm {score(ai)}.{why && ` Lý do: ${why}`}</dd>}
                 </div>
               ))}
             </dl>
@@ -139,6 +146,9 @@ export default function ReportPage() {
       <section className="space-y-4">
         <div>
           <h2 className="text-lg font-semibold text-strong">Câu hỏi và trả lời</h2>
+          {videos?.days && videos.videos.length === 0 && data.transcript.some((t) => t.speaker === "candidate") && (
+            <p className="mt-1 text-slate-400">Video đã hết thời hạn lưu {videos.days} ngày.</p>
+          )}
         </div>
         {data.transcript.length === 0 && <p className="card p-10 text-center text-slate-400">Ứng viên chưa trả lời câu nào.</p>}
         <ol className="card divide-y divide-edge overflow-hidden">
@@ -153,6 +163,15 @@ export default function ReportPage() {
                   {signals.get(t.transcript_id)?.silence_seconds != null ? "Có tiếng nhưng không chép được lời." : "Không có câu trả lời."}
                 </i>}</p>
                 {t.injection_flag && <AnswerFlag reason={t.injection_reason} />}
+                {deadlines.has(t.transcript_id) && (
+                  <figure className="max-w-sm">
+                    <video controls playsInline preload="metadata" src={getVideoUrl(session_id, t.transcript_id)}
+                      aria-label="Video câu trả lời" className="aspect-[4/3] w-full rounded-lg bg-black" />
+                    <figcaption className="mt-1 text-xs text-slate-400">
+                      Tự xóa ngày {new Date(deadlines.get(t.transcript_id)! * 1000).toLocaleDateString("vi-VN")}
+                    </figcaption>
+                  </figure>
+                )}
                 {t.audio_id && <audio controls preload="metadata" src={getAudioUrl(t.audio_id)} className="h-9 w-full max-w-sm" />}
               </div>
               <TurnScore flagged={t.injection_flag && !isSuspected(t.injection_reason)} evaluation={evaluations.get(t.transcript_id)} confidence={confidence[t.transcript_id]} signal={signals.get(t.transcript_id)} />
@@ -206,17 +225,26 @@ export default function ReportPage() {
   );
 }
 
-function Override({ sessionId, onSaved, onClose }: { sessionId: string; onSaved: (f: FusionResult) => void; onClose: () => void }) {
-  const [value, setValue] = useState("");
-  const [reason, setReason] = useState("");
+function Override({ sessionId, fusion: f, onSaved, onClose }: {
+  sessionId: string; fusion: FusionResult; onSaved: (f: FusionResult) => void; onClose: () => void;
+}) {
+  const [cv, setCv] = useState(f.hr_s_cv?.toString() ?? "");
+  const [interview, setInterview] = useState(f.hr_s_interview?.toString() ?? "");
+  const [cvReason, setCvReason] = useState(f.hr_cv_reason ?? "");
+  const [interviewReason, setInterviewReason] = useState(f.hr_interview_reason ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const num = (v: string) => (v.trim() === "" ? null : parseFloat(v));
+  const total = (num(cv) ?? f.s_cv) * f.alpha + (num(interview) ?? f.s_interview) * f.beta;
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setErr("");
     try {
-      onSaved(await overrideScore(sessionId, parseFloat(value), reason));
+      onSaved(await overrideScore(sessionId, {
+        s_cv: num(cv), s_interview: num(interview), cv_reason: cvReason, interview_reason: interviewReason,
+      }));
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Không lưu được điểm.");
       setBusy(false);
@@ -224,17 +252,26 @@ function Override({ sessionId, onSaved, onClose }: { sessionId: string; onSaved:
   }
 
   return (
-    <Modal title="Sửa điểm tổng" onClose={onClose}>
+    <Modal title="Sửa điểm" onClose={onClose}>
       <form onSubmit={save} className="space-y-4">
         {err && <Notice error>{err}</Notice>}
-        <Field label="Điểm mới (0 đến 1)">
-          <input className="inp" type="number" step="0.001" min="0" max="1" required value={value} onChange={(e) => setValue(e.target.value)} />
-        </Field>
-        <Field label="Lý do"><textarea className="inp" rows={3} required value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-        <p className="text-slate-400">Báo cáo vẫn giữ điểm gốc, người sửa và lý do.</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {([["CV", cv, setCv, f.s_cv, cvReason, setCvReason],
+            ["phỏng vấn", interview, setInterview, f.s_interview, interviewReason, setInterviewReason]] as const).map(([label, value, set, ai, why, setWhy]) => (
+            <div key={label} className="space-y-3">
+              <Field label={`Điểm ${label}`} hint={`AI chấm ${score(ai)}`}>
+                <input className="inp" type="number" step="any" min="0" max="1" value={value} onChange={(e) => set(e.target.value)} />
+              </Field>
+              <Field label={`Lý do sửa điểm ${label}`}>
+                <textarea className="inp" rows={4} required={num(value) != null} disabled={num(value) == null} value={why} onChange={(e) => setWhy(e.target.value)} />
+              </Field>
+            </div>
+          ))}
+        </div>
+        <p>Điểm tổng tính lại: <b className="tabular-nums text-strong">{score(total)}</b></p>
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="btn-ghost">Hủy</button>
-          <button disabled={busy} className="btn-primary">{busy ? "Đang lưu…" : "Lưu điểm mới"}</button>
+          <button disabled={busy || (num(cv) == null && num(interview) == null)} className="btn-primary">{busy ? "Đang lưu…" : "Lưu điểm"}</button>
         </div>
       </form>
     </Modal>
@@ -266,16 +303,7 @@ function TurnScore({ evaluation: e, confidence, flagged, signal }: {
         {e.rationale && !flagged && <p className="break-words text-xs text-slate-400">{answerNote(String(e.rationale))}</p>}
       </>}
       {confidence && (
-        <div className="border-t border-edge pt-3 text-xs text-slate-300">
-          <p>Độ tự tin: {confidenceLabel(confidence)}</p>
-          <details className="mt-1">
-            <summary className="link">Thông tin về độ tự tin</summary>
-            <p className="mt-2 leading-relaxed">
-              Chưa xác minh liệu điểm cao hơn có phản ánh mức độ tự tin cao hơn hay không.
-              Câu trả lời dài thường bị chấm thấp hơn.
-            </p>
-          </details>
-        </div>
+        <p className="border-t border-edge pt-3 text-xs text-slate-300">Độ tự tin: {confidenceLabel(confidence)}</p>
       )}
       {signal && (
         <p className="border-t border-edge pt-3 text-xs text-slate-300">
@@ -291,6 +319,5 @@ function TurnScore({ evaluation: e, confidence, flagged, signal }: {
 function confidenceLabel(row: VideoScore) {
   if (row.status === "pending") return "Đang chờ chấm sau phỏng vấn…";
   if (row.status !== "ready" || row.score == null) return "Không có kết quả";
-  const level = row.score >= 1.5 ? "Cao tương đối" : "Thấp tương đối";
-  return `${level} (${row.score.toLocaleString("vi-VN")}/3) · Thử nghiệm`;
+  return row.score >= 1.5 ? "Cao" : "Thấp";
 }

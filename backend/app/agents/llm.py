@@ -125,6 +125,10 @@ class _Gemini:
 # ---------------------------------------------------------------------------
 # LLM — façade chọn provider
 # ---------------------------------------------------------------------------
+class LLMUnavailable(RuntimeError):
+    """Bước bắt buộc phải có LLM nhưng LLM không trả lời được."""
+
+
 class LLM:
     def __init__(self, model: Optional[str] = None, base_url: Optional[str] = None,
                  temperature: float = 0.4, max_tokens: int = 300,

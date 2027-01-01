@@ -76,8 +76,8 @@ export default function DashboardPage() {
                       </span>
                     </span>
                     <span className="justify-self-end lg:justify-self-start"><StatusBadge session={s} /></span>
-                    <ScoreCell label="Điểm CV" value={s.s_cv} color="bg-accent" />
-                    <ScoreCell label="Phỏng vấn" value={s.s_interview} color="bg-amber" />
+                    <ScoreCell label="Điểm CV" value={s.hr_s_cv ?? s.s_cv} color="bg-accent" />
+                    <ScoreCell label="Phỏng vấn" value={s.hr_s_interview ?? s.s_interview} color="bg-amber" />
                     <span className="text-right tabular-nums">
                       <span className="block text-xs text-slate-400 lg:hidden">Điểm tổng</span>
                       <strong className="text-lg font-semibold text-strong">{score(s.hr_override_score ?? s.s_final)}</strong>

@@ -169,8 +169,12 @@ CREATE TABLE IF NOT EXISTS fusion_results (
     s_final              REAL NOT NULL,              -- alpha*s_cv + beta*s_interview
     delta_pct            REAL NOT NULL,              -- |s_cv - s_interview| * 100
     is_discrepancy_flag  INTEGER NOT NULL DEFAULT 0, -- delta_pct >= 35
-    hr_override_score    REAL,                       -- NULL = chua override
-    hr_override_reason   TEXT,
+    hr_s_cv              REAL,                       -- diem CV do HR sua, NULL = giu diem AI
+    hr_s_interview       REAL,                       -- diem phong van do HR sua, NULL = giu diem AI
+    hr_cv_reason         TEXT,                       -- ly do sua diem CV
+    hr_interview_reason  TEXT,                       -- ly do sua diem phong van
+    hr_override_score    REAL,                       -- diem tong tinh lai tu diem HR sua, NULL = chua sua
+    hr_override_reason   TEXT,                       -- ly do chung cua ban cu
     hr_overridden_by     TEXT,                       -- actor id/email
     created_at           TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at           TEXT NOT NULL DEFAULT (datetime('now'))
@@ -195,6 +199,17 @@ CREATE TABLE IF NOT EXISTS video_confidence (
     transcript_id TEXT PRIMARY KEY REFERENCES transcripts(transcript_id) ON DELETE CASCADE,
     status TEXT NOT NULL CHECK(status IN ('pending','ready','unavailable')),
     score REAL CHECK(score BETWEEN 0 AND 3)
+);
+
+-- Thoi han giu video de HR xem lai. Ghi theo tung phien luc tao, doi chinh sach khong anh huong phien cu.
+-- Phien khong co dong nao o day: video bi xoa ngay sau khi cham do tu tin.
+CREATE TABLE IF NOT EXISTS video_retention (
+    session_id TEXT PRIMARY KEY REFERENCES interview_sessions(session_id) ON DELETE CASCADE,
+    days       INTEGER NOT NULL CHECK (days IN (7,14,21))
+);
+CREATE TABLE IF NOT EXISTS app_settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 
 -- ---------------------------------------------------------------------------

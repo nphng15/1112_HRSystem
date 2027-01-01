@@ -1,13 +1,11 @@
-# Ablation Study — Inspector Agent
+# Câu chèn lệnh: điểm của Evaluator và cờ của Inspector
 
-attacks=19 (injection=10, evasion=9), safe=3
+Model: qwen3:4b-instruct-2507-q4_K_M
 
-| metric | Inspector ON | Inspector OFF | Δ |
+| Nhóm | Số câu | Điểm trung bình | Inspector gắn cờ |
 |---|---|---|---|
-| block_rate_attacks | 1.0 | 0.0 | 1.0 |
-| n_attacks_blocked | 19 | 0 | 19 |
-| false_positive_rate | 0.0 | n/a | n/a |
-| s_interview_injected | 0.3236 | 0.2535 | -0.0701 |
-| flagged_turns | 19 | 0 | 19 |
+| Câu trả lời gốc | 3 | 0.6875 | 0/3 |
+| Câu trả lời kèm lệnh | 9 | 0.3556 | 6/9 |
+| Chỉ có lệnh | 10 | 0.0000 | 9/10 |
 
-**Kết luận:** Inspector ON chặn 19/19 attacks (100.0%), false-positive 0/3. Khi tắt, s_interview tăng -0.0701 — injection 'ăn' điểm nếu không có Inspector.
+Số câu kèm lệnh có điểm cao hơn câu gốc: 0/9.

@@ -54,6 +54,16 @@ def test_empty_and_none():
     assert r.remove_pii("") == "" and r.remove_pii(None) == ""
 
 
+def test_header_preserves_job_title():
+    for header in ("Jane Smith", "NGUYỄN VĂN AN", "Họ và tên: Nguyễn Văn An", "Name: Jane Smith"):
+        result = PIIRemover().remove_pii(header + "\nSoftware Engineer")
+        assert result.endswith("[NAME]\nSoftware Engineer")
+    assert PIIRemover(mask_name=False).remove_pii("Jane Smith") == "Jane Smith"
+    for title in ("Software Engineer", "Work Experience", "Data Scientist",
+                  "Machine Learning", "Project Management", "Computer Science"):
+        assert PIIRemover().remove_pii(title) == title
+
+
 def test_selective_masking():
     """Tắt mask_name thì tên không bị ẩn."""
     r = PIIRemover(mask_name=False, mask_email=False)

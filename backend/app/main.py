@@ -4,6 +4,7 @@ import asyncio
 import copy
 import logging
 import tempfile
+import time
 from typing import Optional, List, Dict, Any, Literal
 
 from starlette.concurrency import run_in_threadpool
@@ -12,7 +13,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query, Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 import pandas as pd
@@ -32,12 +33,12 @@ from backend.app.rag.baseline_matching import TFIDFBaselineMatcher
 from backend.app.rag.keyword_baseline import KeywordBaselineMatcher
 from backend.app.rag.fusion import (
     fuse_scores, build_explainability, DISCREPANCY_THRESHOLD_PCT)
-from backend.app.agents.evaluator import EvaluatorAgent, EvaluatorUnavailable
+from backend.app.agents.evaluator import EvaluatorAgent
 from backend.app.agents.graph import InterviewEngine, counts_in_score
 from backend.app.agents.inspector import cv_injection_excerpt
 from backend.app.agents.state import SUSPECTED
 from backend.app.agents.state import new_state
-from backend.app.agents.llm import LLM
+from backend.app.agents.llm import LLM, LLMUnavailable
 from backend.app.inference.stt_service import STTService
 from backend.app.inference.tts_service import TTSService, TTSUnavailable
 
@@ -74,9 +75,9 @@ app.add_middleware(
 )
 
 
-@app.exception_handler(EvaluatorUnavailable)
-async def evaluator_unavailable(request: Request, exc: EvaluatorUnavailable):
-    logging.getLogger(__name__).error("Evaluator: %s", exc)
+@app.exception_handler(LLMUnavailable)
+async def llm_unavailable(request: Request, exc: LLMUnavailable):
+    logging.getLogger(__name__).error("LLM: %s", exc)
     return JSONResponse(status_code=503, content={
         "detail": "Hệ thống chưa chấm được câu trả lời nên chưa lưu câu này. Hãy thử gửi lại sau ít phút."})
 
@@ -177,8 +178,11 @@ class FuseIn(BaseModel):
 
 
 class OverrideIn(BaseModel):
-    score: float = Field(ge=0.0, le=1.0)
-    reason: str = ""
+    """Bỏ trống một điểm nghĩa là giữ điểm AI. Điểm nào sửa thì phải có lý do riêng."""
+    s_cv: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    s_interview: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    cv_reason: str = ""
+    interview_reason: str = ""
 
 
 
@@ -447,6 +451,7 @@ def clear_db():
         dbx.insert_audit(conn, actor=auth.actor(), action="clear_database", payload=deleted)
     _ENGINES.clear()
     _SCREENING_JOBS.clear()
+    confidence_worker.wake()  # xóa luôn các video không còn phiên
     return {"ok": True, "deleted": deleted}
 
 
@@ -770,6 +775,8 @@ def start_interview(body: InterviewStartIn):
                                                            mode=body.mode)
         dbx.update_session_status(conn, session_id, "active", set_started=True)
         link = auth.create_link(conn, session_id) if body.mode == "video" else None
+        if body.mode == "video":
+            conn.execute("INSERT INTO video_retention VALUES (?,?)", (session_id, dbx.get_video_policy(conn)))
         _ENGINES[session_id] = {
             "engine": engine, "state": st, "candidate_id": body.candidate_id,
             "job_id": body.job_id, "mode": body.mode,
@@ -856,7 +863,7 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
                                    "rationale": "session aggregate"})
         elif result["flagged"]:
             sess["flag_count"] = sess.get("flag_count", 0) + 1
-            if (last_cand or {}).get("flag_type") == "injection" or sess["flag_count"] >= 3:
+            if sess["flag_count"] >= 3:
                 dbx.update_session_status(conn, session_id, "flagged")
             else:
                 dbx.update_session_status(conn, session_id, "active")
@@ -1015,7 +1022,7 @@ def start_question(token: str, number: int = PathParam(ge=1)):
 
 async def _finish_question(session_id: str, sess: Dict[str, Any], question: int, text: str,
                            silence: Optional[float], away: int, path=None) -> Dict[str, Any]:
-    """Lưu và chấm câu trả lời. Giữ `path` để chấm tự tin nếu có. MUST NOT hold sess["lock"]."""
+    """Lưu và chấm câu trả lời. Giữ video `path` nếu có. MUST NOT hold sess["lock"]."""
     async with sess["lock"]:
         _current_question(sess, question)
         before = copy.deepcopy(sess["state"])
@@ -1036,7 +1043,7 @@ async def _finish_question(session_id: str, sess: Dict[str, Any], question: int,
         except Exception:  # câu trả lời đã lưu; thiếu dấu hiệu tham khảo không được chặn phỏng vấn
             log.exception("Could not save answer signals for %s", session_id)
         if path is not None:
-            await run_in_threadpool(confidence_worker.hold, session_id, tid, path)
+            await run_in_threadpool(confidence_worker.hold, session_id, tid, path, bool(text))
         if result.get("done"):
             confidence_worker.wake()
             try:
@@ -1084,11 +1091,68 @@ async def submit_video(token: str, request: Request, question: int, away: int = 
         text = (await run_in_threadpool(_stt.transcribe, signal)).strip()
         if text and silence:
             await run_in_threadpool(interview_video.skip_silence, path, signal, silence)
-        return await _finish_question(session_id, sess, question, text, silence, away, path if text else None)
+        return await _finish_question(session_id, sess, question, text, silence, away, path)
     except asyncio.TimeoutError:
         raise HTTPException(408, "Video tải lên quá lâu.")
     finally:
-        interview_video.cleanup(path)  # không làm gì nếu video đã được giữ lại để chấm
+        interview_video.cleanup(path)  # không làm gì nếu video đã được giữ lại
+
+
+class VideoPolicyIn(BaseModel):
+    days: Literal[7, 14, 21]
+
+
+@app.get("/api/v1/video-policy")
+def get_video_policy():
+    with dbx.get_conn() as conn:
+        return {"days": dbx.get_video_policy(conn), "options": dbx.VIDEO_DAYS}
+
+
+@app.put("/api/v1/video-policy")
+def set_video_policy(body: VideoPolicyIn):
+    """Chỉ áp dụng cho phiên tạo sau đó, phiên cũ giữ thời hạn lúc tạo."""
+    with dbx.get_conn() as conn:
+        before = dbx.get_video_policy(conn)
+        dbx.set_video_policy(conn, body.days)
+        dbx.insert_audit(conn, auth.actor(), "set_video_policy", payload={"before": before, "after": body.days})
+    return get_video_policy()
+
+
+def _review_clips(session_id: str):
+    """Thời hạn của phiên và các video HR còn được xem: {transcript_id: (đường dẫn, giờ UNIX phải xóa)}."""
+    with dbx.get_conn() as conn:
+        days = dbx.get_session_video_days(conn, session_id)
+        ids = [r[0] for r in conn.execute(
+            "SELECT transcript_id FROM transcripts WHERE session_id=? AND speaker='candidate'"
+            " ORDER BY turn_index", (session_id,))]
+    clips = {}
+    for tid in ids if days else ():
+        path = interview_video.held_path(tid)
+        try:
+            deadline = interview_video.expires_at(path, days)
+        except FileNotFoundError:
+            continue
+        if time.time() < deadline:  # quá hạn nhưng chưa tới lượt dọn thì cũng không cho xem
+            clips[tid] = (path, deadline)
+    return days, clips
+
+
+@app.get("/api/v1/interview/{session_id}/videos")
+def list_videos(session_id: str):
+    days, clips = _review_clips(session_id)
+    return {"days": days, "videos": [{"transcript_id": tid, "expires_at": int(deadline)}
+                                     for tid, (_, deadline) in clips.items()]}
+
+
+@app.get("/api/v1/interview/{session_id}/video/{transcript_id}")
+def get_video(session_id: str, transcript_id: str):
+    """HR xem lại video một câu trả lời, tua được."""
+    clip = _review_clips(session_id)[1].get(transcript_id)
+    if not clip:
+        raise HTTPException(404, "Video không còn hoặc đã hết thời hạn lưu.")
+    return FileResponse(interview_video.playable(clip[0]), media_type="video/webm",
+                        headers={"Cache-Control": "no-store"})
+
 
 @app.get("/api/v1/interview/{session_id}/question/{number}/speech")
 def read_question(session_id: str, number: int = PathParam(ge=1)):
@@ -1211,6 +1275,11 @@ def run_fusion(session_id: str, body: FuseIn):
             conn, session_id, fusion["s_cv"], fusion["s_interview"],
             fusion["alpha"], fusion["beta"], fusion["s_final"],
             fusion["delta_pct"], fusion["is_discrepancy_flag"])
+        old = dbx.get_fusion_for_session(conn, session_id)
+        if old.get("hr_s_cv") is not None or old.get("hr_s_interview") is not None:   # trọng số có thể vừa đổi
+            dbx.apply_hr_override(conn, session_id, old["hr_s_cv"], old["hr_s_interview"], _hr_total(old),
+                                  old.get("hr_cv_reason"), old.get("hr_interview_reason"),
+                                  old["hr_overridden_by"])
         dbx.insert_audit(conn, session_id=session_id, actor=auth.actor(),
                          action="run_fusion", payload=fusion)
         return {"session_id": session_id, "fusion": fusion,
@@ -1230,19 +1299,40 @@ def get_fusion(session_id: str):
                 "explain": _explain(conn, session_id, fusion, _latest_screening(conn, sess))}
 
 
+def _hr_total(f: Dict[str, Any]) -> float:
+    """Điểm tổng tính lại: điểm nào HR không sửa thì lấy điểm AI, trọng số giữ như lúc chấm."""
+    cv = f["s_cv"] if f["hr_s_cv"] is None else f["hr_s_cv"]
+    interview = f["s_interview"] if f["hr_s_interview"] is None else f["hr_s_interview"]
+    return fuse_scores(cv, interview, f["alpha"], f["beta"])["s_final"]
+
+
 @app.post("/api/v1/fusion/{session_id}/override")
 def hr_override(session_id: str, body: OverrideIn):
-    """HR ghi đè điểm — cập nhật fusion_results + audit log (TASK-4.3/5.3)."""
+    """HR sửa điểm CV, điểm phỏng vấn hoặc cả hai; điểm tổng tự tính lại, điểm của AI vẫn giữ.
+
+    Nhật ký ghi cặp điểm AI - HR kèm tên mô hình, để sau này dùng hiệu chỉnh hai mô hình.
+    """
+    if body.s_cv is None and body.s_interview is None:
+        raise HTTPException(400, "Hãy nhập điểm CV hoặc điểm phỏng vấn cần sửa.")
+    cv_reason = body.cv_reason.strip() if body.s_cv is not None else None
+    interview_reason = body.interview_reason.strip() if body.s_interview is not None else None
+    if cv_reason == "" or interview_reason == "":
+        raise HTTPException(400, "Hãy ghi lý do cho từng điểm đã sửa.")
     with dbx.get_conn() as conn:
-        if not dbx.get_session(conn, session_id):
+        sess = dbx.get_session(conn, session_id)
+        if not sess:
             raise HTTPException(404, "Không tìm thấy phiên phỏng vấn.")
-        ok = dbx.apply_hr_override(conn, session_id, body.score, body.reason,
-                                   auth.actor())
-        if not ok:
+        f = dbx.get_fusion_for_session(conn, session_id)
+        if not f:
             raise HTTPException(400, "Phiên này chưa có điểm tổng để sửa.")
-        dbx.insert_audit(conn, session_id=session_id, actor=auth.actor(),
-                         action="override_score",
-                         payload={"score": body.score, "reason": body.reason})
+        total = _hr_total({**f, "hr_s_cv": body.s_cv, "hr_s_interview": body.s_interview})
+        dbx.apply_hr_override(conn, session_id, body.s_cv, body.s_interview, total,
+                              cv_reason, interview_reason, auth.actor())
+        scr = _latest_screening(conn, sess) or {}
+        dbx.insert_audit(conn, session_id=session_id, actor=auth.actor(), action="override_score", payload={
+            "ai": {"s_cv": f["s_cv"], "s_interview": f["s_interview"], "s_final": f["s_final"]},
+            "hr": {"s_cv": body.s_cv, "s_interview": body.s_interview, "s_final": total},
+            "cv_model": scr.get("model_version"), "cv_reason": cv_reason, "interview_reason": interview_reason})
         return dbx.get_fusion_for_session(conn, session_id)
 @app.get("/api/v1/evaluations/{session_id}")
 def get_evaluation(session_id: str):
@@ -1407,8 +1497,12 @@ def export_evaluation(session_id: str, fmt: str = "json"):
                       f"- Phỏng vấn: {f['s_interview']} (tỷ trọng {f['beta']})",
                       f"- Điểm tổng: {f['s_final']}"]
             if f.get("hr_override_score") is not None:
-                lines.append(f"- {f.get('hr_overridden_by') or 'HR'} sửa thành {f['hr_override_score']}."
-                             f" Lý do: {f.get('hr_override_reason') or 'không ghi'}")
+                parts = [f"{name} {f[key]} (lý do: {f[why]})" for name, key, why in (
+                    ("CV", "hr_s_cv", "hr_cv_reason"), ("phỏng vấn", "hr_s_interview", "hr_interview_reason"))
+                    if f.get(key) is not None]
+                lines.append(f"- {f.get('hr_overridden_by') or 'HR'} sửa {', '.join(parts) or 'điểm tổng'}."
+                             f" Điểm tổng sau khi sửa: {f['hr_override_score']}."
+                             + (f" Lý do: {f['hr_override_reason']}" if f.get("hr_override_reason") else ""))
             lines.append(f"- Điểm CV và phỏng vấn lệch {f['delta_pct']}%"
                          + (", ngưỡng cảnh báo: 35%" if f["is_discrepancy_flag"] else ""))
         else:
@@ -1461,7 +1555,7 @@ def run_test(module: str, body: TestIn):
     - embed: input=text -> embedding dim + backend
     - greedy:input=text CV, params={jd_skills} -> matched_skills + coverage
     - interviewer: params={jd_text, jd_skills, cv_text} -> câu hỏi sinh ra
-    - inspector: input=text -> {flag, type, reason, layer}
+    - inspector: input=text -> {flag, type, reason}
     - evaluator: input=text, params={question,jd_skills} -> 4 tiêu chí
     - llm:   params={system,user} -> response + backend
     - stt:   params={sample_rate} -> trạng thái + transcribe silence
@@ -1521,7 +1615,7 @@ def run_test(module: str, body: TestIn):
 
         if module == "inspector":
             from backend.app.agents.inspector import InspectorAgent
-            ins = InspectorAgent(llm=_llm, use_llm=_llm.available())
+            ins = InspectorAgent(llm=_llm)
             v = ins.inspect(inp)
             return _res(True, module, v)
 

@@ -114,7 +114,7 @@ def real_session(monkeypatch, sid):
     state = new_state(sid, "Data Engineer", "cv", jd_skills=["SQL"], max_questions=1)
     state["transcript"] = [{"turn_index": 0, "speaker": "agent", "content": "Tell me about SQL?"}]
     state["question_count"] = 1
-    sess = {"engine": InterviewEngine(use_llm=False), "state": state,
+    sess = {"engine": InterviewEngine(), "state": state,
             "lock": asyncio.Lock(), "mode": "video", "flag_count": 0}
     monkeypatch.setitem(main._ENGINES, sid, sess)
     return sess
@@ -327,6 +327,101 @@ def test_abandoned_interview_loses_its_video_after_a_day(room, monkeypatch):
     assert wait_result(room, old) == ("unavailable", None)
     assert wait_gone(old_path.parent)
     assert new_path.exists() and results(room)[new] == ("pending", None)
+
+
+# --- HR xem lại video trong thời hạn lưu ----------------------------------
+def keep(sid, days=7):
+    with db.get_conn() as conn:
+        db.ensure_video_retention(conn)
+        conn.execute("INSERT OR REPLACE INTO video_retention VALUES (?,?)", (sid, days))
+
+
+def age(path, days):
+    then = time.time() - days * 86400
+    os.utime(path, (then, then))
+
+
+def videos(room):
+    return room[0].get(f"/api/v1/interview/{room[1]}/videos").json()
+
+
+@pytest.mark.parametrize("scored", [True, False])
+def test_hr_can_replay_an_answer(room, monkeypatch, tmp_path, scored):
+    if scored:
+        fake_model(monkeypatch, "print(2)")
+    client, sid = room
+    keep(sid)
+    real_session(monkeypatch, sid)
+    assert send(room, clip(3)).json()["done"] is True
+    (tid,) = results(room)
+    assert wait_result(room, tid) == (("ready", 2) if scored else ("unavailable", None))
+    time.sleep(.3)  # đợi lượt dọn sau khi chấm
+    data = videos(room)
+    assert data["days"] == 7 and [v["transcript_id"] for v in data["videos"]] == [tid]
+    assert abs(data["videos"][0]["expires_at"] - time.time() - 7 * 86400) < 60
+    url = f"/api/v1/interview/{sid}/video/{tid}"
+    full = client.get(url)
+    assert full.status_code == 200 and full.headers["content-type"] == "video/webm"
+    part = client.get(url, headers={"Range": "bytes=10-19"})
+    assert part.status_code == 206 and part.content == full.content[10:20]
+    (tmp_path / "got.webm").write_bytes(full.content)
+    length = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                      "-of", "csv=p=0", str(tmp_path / "got.webm")])
+    assert 2.5 < float(length) < 3.5  # có độ dài thì trình duyệt mới tua được
+    assert client.get(f"/api/v1/interview/{make_session()}/video/{tid}").status_code == 404
+
+
+@pytest.mark.parametrize("days", [7, 14, 21])
+def test_video_is_deleted_when_the_period_ends(room, monkeypatch, days):
+    worker = fake_model(monkeypatch, "print(2)")
+    client, sid = room
+    keep(sid, days)
+    (old, old_path), (new, new_path) = turn(sid), turn(sid, 3)
+    end_interview(sid)
+    for tid in (old, new):
+        assert wait_result(room, tid) == ("ready", 2)
+    time.sleep(.3)
+    age(old_path, days + .01)
+    age(new_path, days - .01)
+    # Hết hạn là không xem được, kể cả khi lượt dọn chưa chạy.
+    assert [v["transcript_id"] for v in videos(room)["videos"]] == [new]
+    assert client.get(f"/api/v1/interview/{sid}/video/{old}").status_code == 404
+    worker.wake()
+    assert wait_gone(old_path.parent)
+    assert new_path.exists()
+    assert results(room)[old] == ("ready", 2)  # điểm vẫn còn
+
+
+def test_unfinished_interview_keeps_its_video_for_the_period(room, monkeypatch):
+    worker = fake_model(monkeypatch, "print(3)")
+    _, sid = room
+    keep(sid)
+    tid, path = turn(sid)
+    age(path, 2)
+    worker.wake()
+    time.sleep(.5)
+    assert path.exists() and results(room)[tid] == ("pending", None)
+    age(path, 8)
+    worker.wake()
+    assert wait_gone(path.parent)
+    assert results(room)[tid] == ("unavailable", None)
+
+
+def test_interview_without_a_period_never_shows_its_video(room, monkeypatch):
+    fake_model(monkeypatch, "print(3)")
+    _, sid = room
+    tid, path = turn(sid)
+    assert path.exists()
+    assert videos(room) == {"days": None, "videos": []}
+
+
+def test_clearing_data_deletes_the_videos(room, monkeypatch):
+    fake_model(monkeypatch, "print(3)")
+    client, sid = room
+    keep(sid)
+    _, path = turn(sid)
+    assert client.post("/api/v1/db/clear").status_code == 200
+    assert wait_gone(path.parent)
 
 
 def test_deleted_answer_does_not_leave_a_video(room, monkeypatch):

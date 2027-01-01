@@ -1,6 +1,7 @@
 """Inspector side task: score interview videos once their interview has ended.
 
 SQLite says which answers are owed a result and the clip waits in held-<transcript_id>.
+After scoring the clip stays for HR to review until the session's retention period ends.
 Nothing lives only in memory, so a restart resumes where it stopped. Scores stay
 isolated from interview and hiring decisions.
 """
@@ -15,7 +16,7 @@ from backend.app.agents.inspector import InspectorAgent
 from backend.app.inference import confidence, interview_video as media
 from backend.app.inference.confidence import available
 
-HOLD_SECONDS = 24 * 3600  # an unfinished interview keeps its videos this long
+HOLD_SECONDS = 24 * 3600  # without a retention period, an unfinished interview keeps its videos this long
 SWEEP_SECONDS = 600
 RETRY_SECONDS = 30
 log = logging.getLogger(__name__)
@@ -70,28 +71,37 @@ def record(session_id, transcript_id, status, score=None, attempts=2):
             time.sleep(.5)
 
 
-def hold(session_id, transcript_id, path) -> None:
-    """Takes ownership of the clip and never raises. May wait for SQLite."""
-    status = "pending" if available() else "unavailable"
+def hold(session_id, transcript_id, path, score=True) -> None:
+    """Takes ownership of the clip and never raises. May wait for SQLite.
+
+    `score=False`: nothing was transcribed, so the clip is only kept for review.
+    """
     try:
         with _guard:
-            if status == "pending":
-                path = media.hold(path, transcript_id)
-            record(session_id, transcript_id, status)
+            path = media.hold(path, transcript_id)
+            if score:
+                record(session_id, transcript_id, "pending" if available() else "unavailable")
     except Exception:
         log.exception("Could not keep a video for confidence scoring")
-        status = "unavailable"
-    if status != "pending":
-        media.cleanup(path)
+    wake()  # the sweep drops the clip at once if nobody may keep it
+
+
+def _kept(clip, days, waiting) -> bool:
+    if days:
+        return time.time() < media.expires_at(clip, days)
+    return waiting and time.time() - clip.stat().st_mtime <= HOLD_SECONDS
 
 
 def _next_job():
-    """Drop videos nobody will score, then return the oldest one that is due."""
+    """Drop videos past their deadline, then return the oldest one that is due."""
     due, drop = None, []
     with _guard:
         held = media.held()
         with db.get_conn() as conn:
             db.ensure_confidence(conn)
+            db.ensure_video_retention(conn)
+            days = dict(conn.execute("SELECT t.transcript_id, r.days FROM transcripts t"
+                                     " JOIN video_retention r ON r.session_id=t.session_id").fetchall())
             rows = conn.execute("""
                 SELECT v.transcript_id, t.session_id, t.content, s.status
                 FROM video_confidence v
@@ -103,14 +113,16 @@ def _next_job():
             for row in rows:
                 tid = row["transcript_id"]
                 clip = held.get(tid)
-                if clip and row["status"] == "completed":
+                kept = clip and _kept(clip, days.get(tid), True)
+                if clip and row["status"] == "completed" and (kept or tid not in days):
                     due = due or (row["session_id"], tid, clip, row["content"])
-                elif not clip or time.time() - clip.stat().st_mtime > HOLD_SECONDS:
+                elif not kept:
                     conn.execute("UPDATE video_confidence SET status='unavailable'"
                                  " WHERE transcript_id=?", (tid,))
                     if clip:
                         drop.append(clip)
-        drop += [clip for tid, clip in held.items() if tid not in waiting]
+        drop += [clip for tid, clip in held.items()
+                 if tid not in waiting and not _kept(clip, days.get(tid), False)]
         for clip in drop:
             media.cleanup(clip)
     return due
@@ -138,7 +150,7 @@ def _score(session_id, transcript_id, clip, text):
         if _stopping.is_set():
             return
         log.exception("Could not save a confidence result")
-    media.cleanup(clip)
+        media.cleanup(clip)  # otherwise it would be scored again forever
 
 
 def _loop():

@@ -143,7 +143,7 @@ def _cookie(scope) -> str:
 
 
 def _admin_only(method: str, path: str) -> bool:
-    return path.startswith(ADMIN) or (method != "GET" and path.startswith("/api/v1/ranker"))
+    return path.startswith(ADMIN) or (method != "GET" and path.startswith(("/api/v1/ranker", "/api/v1/video-policy")))
 
 
 class AccessControl:

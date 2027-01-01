@@ -46,11 +46,12 @@ class PIIRemover:
             re.IGNORECASE
         )
 
-        self.name_header_patterns = [
-            (re.compile(r'(Name\s*[:\-]\s*)([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3})', re.IGNORECASE), r'\1[NAME]'),
-            (re.compile(r'(Resume\s+of\s+)([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3})', re.IGNORECASE), r'\1[NAME]'),
-            (re.compile(r'(Curriculum\s+Vitae\s*[\-:]?\s*)([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3})', re.IGNORECASE), r'\1[NAME]'),
-        ]
+        # Keep the match on one line so a job title below a name survives.
+        self.name_header = re.compile(
+            r"(?i:\b(?:full name|name|họ và tên|họ tên)[ \t]*[:\-][ \t]*"
+            r"|resume of[ \t]+|curriculum vitae[ \t]*[:\-][ \t]*)"
+            r"(?P<name>[^\W\d_]+(?:['’.-][^\W\d_]+)*(?:[ \t]+[^\W\d_]+(?:['’.-][^\W\d_]+)*){1,5})"
+        )
 
         self.college_pattern = re.compile(
             r'\b(?:University|College|Institute|Polytechnic|Academy)\s+of\s+[A-Za-z\s]+'
@@ -90,8 +91,27 @@ class PIIRemover:
             anonymized = self.dob_pattern.sub("[DATE_OF_BIRTH]", anonymized)
 
         if self.mask_name:
-            for pat, repl in self.name_header_patterns:
-                anonymized = pat.sub(repl, anonymized)
+            anonymized = self.name_header.sub(
+                lambda m: m[0][:m.start("name") - m.start()] + "[NAME]", anonymized
+            )
+            # Unlabelled names are common on the first nonempty line.
+            first = re.match(r"\s*([^\r\n|,]+)", anonymized)
+            if first:
+                header = first[1].strip()
+                words = header.split()
+                titles = {"engineer", "developer", "analyst", "scientist", "manager",
+                          "designer", "specialist", "consultant", "architect", "intern",
+                          "experience", "summary", "skills", "education", "resume",
+                          "curriculum", "vitae", "profile", "cv", "assistant", "lead",
+                          "administrator", "director", "officer", "accountant", "technician",
+                          "learning", "management", "science", "development", "engineering",
+                          "programming", "analysis", "software", "technology", "university",
+                          "school", "certifications", "objective", "information", "contact"}
+                if (2 <= len(words) <= 6 and titles.isdisjoint(header.casefold().split())
+                        and all(word[0].isupper() and re.fullmatch(
+                            r"[^\W\d_]+(?:['’.-][^\W\d_]+)*\.?", word) for word in words)):
+                    anonymized = re.sub(r"(?<!\w)" + re.escape(header) + r"(?!\w)",
+                                        "[NAME]", anonymized, flags=re.IGNORECASE)
 
         if self.mask_location:
             anonymized = self.location_pattern.sub(r'\1: [LOCATION]', anonymized)

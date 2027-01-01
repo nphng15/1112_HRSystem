@@ -8,9 +8,9 @@ Trước đây ai mở được trang đều xem được CV, báo cáo và xóa
 
 | | Admin | HR | Ứng viên (có link) |
 |---|---|---|---|
-| Vị trí, CV, xếp hạng, phiên phỏng vấn, báo cáo, sửa điểm | Có | Có, mọi vị trí | Không |
+| Vị trí, CV, xếp hạng, phiên phỏng vấn, báo cáo, xem lại video, sửa điểm | Có | Có, mọi vị trí | Không |
 | Tạo, sao chép, thu hồi link phỏng vấn | Có | Có | Không |
-| Tài khoản, cấu hình LLM, model xếp hạng mặc định, trang Status và Test, xóa dữ liệu | Có | Không | Không |
+| Tài khoản, cấu hình LLM, model xếp hạng mặc định, thời hạn lưu video, trang Status và Test, xóa dữ liệu | Có | Không | Không |
 | Trả lời câu hỏi của đúng một phiên | Không | Không | Có |
 
 HR vẫn chọn được model cho từng lần xếp hạng; chỉ model mặc định của hệ thống là của Admin.
@@ -27,7 +27,7 @@ HR vẫn chọn được model cho từng lần xếp hạng; chỉ model mặc 
 - Mật khẩu băm bằng scrypt. Phiên đăng nhập là cookie `HttpOnly`, `SameSite=Lax`, hết hạn sau 12 giờ; DB chỉ giữ mã băm của cookie. Sai mật khẩu 5 lần thì tài khoản bị khóa 1 phút.
 - Khóa tài khoản hoặc đặt lại mật khẩu có hiệu lực ngay với các phiên đang đăng nhập.
 - Link có dạng `/phong-van/<mã ngẫu nhiên 256 bit>`, gắn với đúng một phiên và hết hạn sau 7 ngày. Tạo link mới thì link cũ hết tác dụng. Phỏng vấn xong thì link đóng.
-- Link còn hạn 7 ngày nhưng video chờ chấm chỉ được giữ 24 giờ. Nếu ứng viên bỏ dở quá một ngày rồi quay lại, các câu cũ vẫn có điểm nội dung nhưng không có điểm tự tin.
+- Video được giữ 7, 14 hoặc 21 ngày theo chính sách của Admin, xem [thời hạn lưu video](confidence.md#thời-hạn-lưu-video).
 - API của ứng viên chỉ trả tên, vị trí, câu hỏi và lời đã nói. Điểm và cờ của Inspector không rời khỏi máy chủ.
 - Điểm tổng được tính ở máy chủ ngay khi ứng viên trả lời xong câu cuối.
 

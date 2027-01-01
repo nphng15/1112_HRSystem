@@ -133,7 +133,7 @@ python scripts/eval_irl_resumes.py
 # validation s_cv vs baseline
 python scripts/validate_scv.py
 
-# ablation inspector
+# câu chèn lệnh có làm tăng điểm không, cần LLM thật
 python eval/run_ablation_inspector.py
 ```
 

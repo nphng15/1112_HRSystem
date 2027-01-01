@@ -68,12 +68,12 @@ def test_suspected_answer_is_scored_and_interview_continues():
     answer = "I built a Spark pipeline that handled 1TB per day and tuned the SQL joins."
     runs = []
     for suspected in (False, True):
-        eng = InterviewEngine(llm=LLM(provider="rule"), use_llm=False)
+        eng = InterviewEngine(llm=LLM(provider="rule"))
         st = new_state("s", "Data Engineer", "cv", jd_skills=["Spark", "SQL"], max_questions=3)
         eng.start(st)
         st["transcript"][-1]["content"] = "How do you use Spark?"   # câu mẫu được chọn ngẫu nhiên
         if suspected:
-            eng.inspector.inspect = lambda text: {"flag": True, "type": "suspected", "layer": "llm",
+            eng.inspector.inspect = lambda text: {"flag": True, "type": "suspected",
                                                   "reason": f"{SUSPECTED}: talks to the AI"}
         result = eng.answer(st, answer)
         scores = next(t for t in st["transcript"] if t["speaker"] == "candidate")["scores"]
@@ -85,7 +85,7 @@ def test_suspected_answer_is_scored_and_interview_continues():
 
 
 def test_answer_after_redirect_is_scored_against_the_original_question(monkeypatch):
-    eng = InterviewEngine(llm=LLM(provider="rule"), use_llm=False)
+    eng = InterviewEngine(llm=LLM(provider="rule"))
     st = new_state("s", "Java Developer", "cv", jd_skills=["Java", "SQL"], max_questions=9)
     st["transcript"] = [{"turn_index": 0, "speaker": "agent", "content": "Q0"},
                         {"turn_index": 1, "speaker": "candidate", "content": "A0", "scores": {}},
@@ -98,11 +98,12 @@ def test_answer_after_redirect_is_scored_against_the_original_question(monkeypat
     eng.answer(st, "I add an index and check the plan.")
     follow_up = st["transcript"][-1]["content"]
     eng.answer(st, "I compare the cost before and after.")
-    assert calls[0] == ("How do you tune SQL?", "Interviewer: Q0\nCandidate: A0")
-    assert calls[1][0] == follow_up != REDIRECT
+    assert calls[:3] == [("How do you tune SQL?", "Interviewer: Q0\nCandidate: A0")] * 3
+    assert calls[3][0] == follow_up != REDIRECT
 
 
-def test_suspected_answer_is_explained_to_hr():
+def test_flags_are_explained_to_hr():
+    # Câu b là của phiên cũ, khi câu khớp mẫu còn bị cho 0 điểm.
     turns = [{"speaker": "candidate", "content": "a", "injection_flag": True, "scores": {"s_interview": 0.5},
               "injection_reason": f"{SUSPECTED}: x"},
              {"speaker": "candidate", "content": "b", "injection_flag": True, "scores": {"s_interview": 0.0},
