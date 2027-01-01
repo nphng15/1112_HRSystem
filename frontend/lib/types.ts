@@ -108,8 +108,12 @@ export interface FusionResult {
   s_final: number;
   delta_pct: number;
   is_discrepancy_flag: boolean;
-  hr_override_score?: number | null;
-  hr_override_reason?: string;
+  hr_s_cv?: number | null; // điểm HR sửa; null: giữ điểm AI
+  hr_s_interview?: number | null;
+  hr_cv_reason?: string | null;
+  hr_interview_reason?: string | null;
+  hr_override_score?: number | null; // điểm tổng tính lại
+  hr_override_reason?: string | null; // lý do chung của bản cũ
   hr_overridden_by?: string;
   created_at: string;
 }
@@ -138,6 +142,8 @@ export interface InterviewSession {
   beta?: number | null;
   delta_pct?: number | null;
   s_final?: number | null;
+  hr_s_cv?: number | null;
+  hr_s_interview?: number | null;
   hr_override_score?: number | null;
   is_discrepancy_flag?: boolean;
   link_token?: string | null; // null: chưa có, đã thu hồi, hết hạn hoặc phỏng vấn xong

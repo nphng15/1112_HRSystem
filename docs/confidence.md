@@ -36,10 +36,16 @@ Khi vào phòng Video, ứng viên đọc thông báo ghi hình, đồng ý rồ
 1. Trong phỏng vấn, mỗi video được chép lời, Inspector kiểm tra prompt injection, rồi video được giữ trong HR_VIDEO_TEMP/held-<transcript_id>. Mặc định là ~/.hrsystem/video-temp.
    Đoạn im lặng lúc ứng viên suy nghĩ ở đầu video được bỏ ở cả tiếng lẫn hình, chỉ chừa 0,3 giây, vì camera ghi ngay khi AI đọc xong.
 2. Khi phiên chuyển sang completed, backend yêu cầu Ollama và Whisper nhả VRAM, rồi InspectorAgent.assess_confidence chấm lần lượt từng video, timeout 300 giây mỗi video. Whisper và Ollama tự nạp lại khi có người dùng tiếp.
-3. Kết quả được lưu trước, sau đó video bị xóa.
+3. Kết quả được lưu, video ở lại để HR xem trong trang Báo cáo cho tới khi hết thời hạn lưu.
 
-Restart không làm mất video đang chờ: backend chấm tiếp khi khởi động lại. Video của phiên bỏ dở bị xóa sau 24 giờ (kiểm tra mỗi 10 phút, chỉ khi backend đang chạy) và lượt đó báo không có kết quả. Nguyên nhân lỗi nằm trong log backend, dòng "Confidence unavailable". Nếu một phiên khác đang phỏng vấn trong lúc chấm, Whisper và Ollama sẽ nạp lại và có thể làm E2 thiếu VRAM trên card nhỏ.
+### Thời hạn lưu video
+
+Admin chọn 7, 14 hoặc 21 ngày trong Cấu hình mô hình, mặc định 7. Số ngày được ghi vào từng phiên lúc tạo (bảng `video_retention`), nên đổi chính sách không ảnh hưởng phiên đã tạo. Hạn tính riêng cho từng video, từ lúc máy chủ nhận được. Hết hạn thì API từ chối ngay; tệp bị xóa ở lượt dọn kế tiếp (mỗi 10 phút, chỉ khi backend đang chạy, và ngay khi backend khởi động lại). Điểm và bản chép lời không bị xóa theo video. Phiên tạo trước khi có chính sách vẫn xóa video sau khi chấm, hoặc sau 24 giờ nếu bỏ dở.
+
+Mỗi câu trả lời dài 2 phút chiếm khoảng 20 MB, cần tính dung lượng đĩa theo số ứng viên và số ngày lưu.
+
+Restart không làm mất video đang chờ: backend chấm tiếp khi khởi động lại. Nguyên nhân lỗi nằm trong log backend, dòng "Confidence unavailable". Nếu một phiên khác đang phỏng vấn trong lúc chấm, Whisper và Ollama sẽ nạp lại và có thể làm E2 thiếu VRAM trên card nhỏ.
 
  Nếu gửi video bị lỗi, giao diện giữ clip để gửi lại và server từ chối câu trả lời trùng. Next.js proxy chờ tối đa 10 phút; nếu đặt thêm reverse proxy, tăng timeout tương ứng. Docker image có FFmpeg nên phỏng vấn video chạy được, nhưng chưa có GPU và môi trường của E2 nên không chấm được độ tự tin. Chạy một backend duy nhất với thư mục tạm riêng, không bật reload.
 
-Kiểm tra bằng một video thử có lời nói: xem transcript, chờ điểm trong báo cáo, đối chiếu ID của lượt và kiểm tra thư mục tạm đã trống. Báo cáo chia hai mức: dưới 1,5 là Thấp tương đối, từ 1,5 là Cao tương đối. Trên 317 clip test, cách chia này đúng 67,2%, so với 56,5% nếu luôn đoán nhóm đông hơn. Điểm 1–2 kém chắc chắn hơn điểm ở hai đầu. Câu trả lời dài thường bị chấm thấp hơn: nhãn RecruitView có sẵn xu hướng này (Spearman -0,32 với thời lượng trên test) và mô hình thể hiện mạnh hơn (-0,63), chủ yếu ở E2. Hệ thống chưa điều chỉnh điểm theo độ dài. Chiều của nhãn RecruitView chưa được xác minh nên báo cáo ghi rõ điều này cạnh điểm. Chấm độc lập với điểm phỏng vấn và cảnh báo gian lận. Khi tắt model, kiểm tra lại luồng trả lời và trạng thái không có kết quả.
+Kiểm tra bằng một video thử có lời nói: xem transcript, chờ điểm trong báo cáo, đối chiếu ID của lượt và mở lại video trong báo cáo. Báo cáo chia hai mức: dưới 1,5 là Thấp, từ 1,5 là Cao, không hiện số. Trên 317 clip test, cách chia này đúng 67,2%, so với 56,5% nếu luôn đoán nhóm đông hơn. Điểm 1–2 kém chắc chắn hơn điểm ở hai đầu. Câu trả lời dài thường bị chấm thấp hơn: nhãn RecruitView có sẵn xu hướng này (Spearman -0,32 với thời lượng trên test) và mô hình thể hiện mạnh hơn (-0,63), chủ yếu ở E2. Hệ thống chưa điều chỉnh điểm theo độ dài. Chiều của nhãn RecruitView chưa được xác minh; giao diện chỉ hiện mức Cao hoặc Thấp. Chấm độc lập với điểm phỏng vấn và cảnh báo gian lận. Khi tắt model, kiểm tra lại luồng trả lời và trạng thái không có kết quả.

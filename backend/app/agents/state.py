@@ -39,7 +39,9 @@ class InterviewState(TypedDict, total=False):
     must_have: List[str]       # B: kỹ năng bắt buộc — hỏi trước
     nice_to_have: List[str]    # B: kỹ năng thêm — hỏi sau
     followup_streak: int       # Hướng 1: số lượt follow-up liên tiếp trên cùng chủ đề
-    last_strategy: str         # OPENING | FOLLOW_UP_PROBE | DEEPEN_TRADE_OFF | NEXT_SKILL
+    last_strategy: str         # OPENING | FOLLOW_UP_PROBE | DEEPEN_TRADE_OFF | NEXT_SKILL | MOVE_ON_NEW_TOPIC
+    covered_skills: List[str]  # Kỹ năng đã hỏi trong phiên
+    current_skill: str         # Kỹ năng đang hỏi
 
 
 def new_state(session_id: str, jd_text: str, cv_text: str,
@@ -66,4 +68,6 @@ def new_state(session_id: str, jd_text: str, cv_text: str,
         nice_to_have=nice_to_have or [],
         followup_streak=0,
         last_strategy="OPENING",
+        covered_skills=[],
+        current_skill="",
     )

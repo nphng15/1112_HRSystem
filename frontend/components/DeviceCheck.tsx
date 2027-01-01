@@ -161,14 +161,8 @@ export default function DeviceCheck({camera, required, onDone}: Props) {
         <h2 className="text-base font-semibold text-strong">Thử thiết bị trước khi trả lời</h2>
         {camera && (
           <p className="mt-1">
-            Hệ thống ghi hình và thu âm từng câu trả lời để chép lời, chấm nội dung và đánh giá độ tự tin.
-            Đánh giá độ tự tin đang trong giai đoạn thử nghiệm và không ảnh hưởng đến điểm tuyển dụng.
-          </p>
-        )}
-        {camera && (
-          <p className="mt-1">
-            Nhà tuyển dụng có thể xem bản chép lời, điểm số, thời gian trước khi bắt đầu nói và số lần rời cửa sổ phỏng vấn
-            khi nghe hoặc trả lời. Hệ thống xóa video sau khi chấm hoặc sau 24 giờ nếu phiên bị bỏ dở.
+            Buổi phỏng vấn được ghi hình, thu âm và có AI hỗ trợ đánh giá. Thông tin của bạn được bảo mật và chỉ dùng cho việc tuyển dụng.
+            Chỉ người phụ trách tuyển dụng được xem video, video tự xóa khi hết thời hạn lưu.
           </p>
         )}
         <p className="mt-1">Bản ghi thử chỉ lưu tạm trên thiết bị.</p>

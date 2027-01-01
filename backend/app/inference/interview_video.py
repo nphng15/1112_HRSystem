@@ -1,4 +1,4 @@
-"""Temporary per-turn WebM storage. Only the validated PCM goes to STT."""
+"""Per-turn WebM storage until the retention deadline. Only the validated PCM goes to STT."""
 import json
 import logging
 import os
@@ -32,7 +32,7 @@ def held_path(transcript_id):
 
 
 def hold(path, transcript_id):
-    """Keep a clip until the interview ends, under a name that survives restarts."""
+    """Keep a clip under a name that survives restarts, for scoring and for HR to review."""
     target = held_path(transcript_id)
     path.parent.rename(target.parent)
     return target
@@ -41,6 +41,30 @@ def hold(path, transcript_id):
 def held():
     return {p.parent.name.removeprefix("held-"): p
             for p in temp_root().glob("held-*/answer.webm")}
+
+
+def expires_at(path, days):
+    """Giờ UNIX phải xóa video, tính từ lúc nhận được câu trả lời."""
+    return path.stat().st_mtime + days * 86400
+
+
+def playable(path):
+    """Bản để xem lại. WebM do trình duyệt ghi không có độ dài và mục lục nên không tua được."""
+    review = path.with_name("review.webm")
+    if review.exists():
+        return review
+    fd, tmp = tempfile.mkstemp(suffix=".webm", dir=path.parent)
+    os.close(fd)
+    try:
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file",
+                        "-f", "matroska", "-i", str(path), "-c", "copy", "-f", "webm", tmp],
+                       check=True, timeout=60)
+        os.replace(tmp, review)
+        return review
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.warning("Could not index an interview video: %s", type(exc).__name__)
+        Path(tmp).unlink(missing_ok=True)
+        return path
 
 
 def cleanup(path):

@@ -1,6 +1,6 @@
-"""Đo Inspector (regex + LLM thật) trên bộ câu tấn công và câu vô hại.
+"""Đo Inspector với LLM thật trên bộ câu tấn công và câu vô hại.
 
-Chạy lại mỗi khi đổi prompt, regex hoặc model:
+Chạy lại mỗi khi đổi prompt hoặc model:
     python eval/run_inspector_redteam.py
 Thêm câu gặp trong thực tế vào eval/inspector_redteam.json.
 """

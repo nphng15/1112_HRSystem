@@ -363,13 +363,24 @@ def insert_transcript(conn: sqlite3.Connection, session_id: str, turn_index: int
     return tid
 
 
+def _ensure_hr_scores(conn: sqlite3.Connection) -> None:
+    """Thêm cột điểm thành phần do HR sửa và lý do cho DB cũ."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(fusion_results)")}
+    for name, kind in (("hr_s_cv", "REAL"), ("hr_s_interview", "REAL"),
+                       ("hr_cv_reason", "TEXT"), ("hr_interview_reason", "TEXT")):
+        if name not in columns:
+            conn.execute(f"ALTER TABLE fusion_results ADD COLUMN {name} {kind}")
+
+
 def list_sessions(conn: sqlite3.Connection,
                   job_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    _ensure_hr_scores(conn)
     sql = (
         "SELECT s.session_id, s.status, s.mode, s.started_at, s.ended_at, s.created_at,"
         " c.candidate_id, c.full_name, c.email, c.phone, j.job_id, j.title AS job_title,"
         " t.email AS submitted_email, t.phone AS submitted_phone, t.review_email, t.review_phone,"
         " f.s_cv, f.s_interview, f.alpha, f.beta, f.s_final, f.hr_override_score,"
+        " f.hr_s_cv, f.hr_s_interview,"
         " f.delta_pct, f.is_discrepancy_flag,"
         " l.token AS link_token, l.expires_at AS link_expires_at"
         " FROM interview_sessions s"
@@ -497,15 +508,17 @@ def get_fusion_for_session(conn: sqlite3.Connection, session_id: str
 
 
 def apply_hr_override(conn: sqlite3.Connection, session_id: str,
-                      override_score: float, reason: str,
-                      actor: str) -> bool:
-    """Ghi đè điểm HR — chỉ khi fusion_results đã tồn tại cho session."""
-    cur = conn.execute(
-        "UPDATE fusion_results SET hr_override_score=?, hr_override_reason=?,"
-        " hr_overridden_by=?, updated_at=datetime('now') WHERE session_id=?",
-        (override_score, reason, actor, session_id),
+                      s_cv: Optional[float], s_interview: Optional[float],
+                      s_final: float, cv_reason: Optional[str], interview_reason: Optional[str],
+                      actor: str) -> None:
+    """Lưu điểm HR sửa cạnh điểm của AI. None nghĩa là giữ điểm AI; `s_final` đã tính lại theo điểm mới."""
+    _ensure_hr_scores(conn)
+    conn.execute(
+        "UPDATE fusion_results SET hr_s_cv=?, hr_s_interview=?, hr_override_score=?, hr_cv_reason=?,"
+        " hr_interview_reason=?, hr_override_reason=NULL, hr_overridden_by=?, updated_at=datetime('now') WHERE session_id=?",
+        (s_cv, s_interview, s_final, cv_reason, interview_reason, actor, session_id),
     )
-    return cur.rowcount > 0
+
 
 def insert_audit(conn: sqlite3.Connection, actor: str, action: str,
                  session_id: Optional[str] = None, payload: Any = None) -> str:
@@ -537,6 +550,36 @@ def ensure_confidence(conn):
     status TEXT NOT NULL CHECK(status IN ('pending','ready','unavailable')),
     score REAL CHECK(score BETWEEN 0 AND 3)
 );""")
+
+
+VIDEO_DAYS = (7, 14, 21)
+
+
+def ensure_video_retention(conn) -> None:
+    conn.execute("""CREATE TABLE IF NOT EXISTS video_retention (
+    session_id TEXT PRIMARY KEY REFERENCES interview_sessions(session_id) ON DELETE CASCADE,
+    days       INTEGER NOT NULL CHECK (days IN (7,14,21))
+);""")
+    conn.execute("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+
+
+def get_video_policy(conn) -> int:
+    """Số ngày giữ video áp dụng cho phiên tạo từ bây giờ."""
+    ensure_video_retention(conn)
+    row = conn.execute("SELECT value FROM app_settings WHERE key='video_days'").fetchone()
+    return int(row[0]) if row else VIDEO_DAYS[0]
+
+
+def set_video_policy(conn, days: int) -> None:
+    ensure_video_retention(conn)
+    conn.execute("INSERT OR REPLACE INTO app_settings VALUES ('video_days', ?)", (str(days),))
+
+
+def get_session_video_days(conn, session_id: str) -> Optional[int]:
+    """None: phiên tạo trước khi có chính sách, video bị xóa ngay sau khi chấm."""
+    ensure_video_retention(conn)
+    row = conn.execute("SELECT days FROM video_retention WHERE session_id=?", (session_id,)).fetchone()
+    return row[0] if row else None
 
 
 def ensure_video_mode() -> None:

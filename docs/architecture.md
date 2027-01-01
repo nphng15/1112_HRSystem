@@ -223,7 +223,11 @@ erDiagram
         float s_final
         float delta_pct "|s_cv - s_interview|"
         boolean is_discrepancy_flag "delta >= 35"
-        float hr_override_score "nullable"
+        float hr_s_cv "nullable, diem CV do HR sua"
+        float hr_s_interview "nullable, diem phong van do HR sua"
+        text hr_cv_reason
+        text hr_interview_reason
+        float hr_override_score "nullable, diem tong tinh lai"
         text hr_override_reason
         timestamp created_at
     }

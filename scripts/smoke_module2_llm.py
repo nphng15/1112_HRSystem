@@ -11,7 +11,7 @@ if llm.backend != "ollama":
     print("!! Ollama offline — cần `ollama serve` + `ollama pull qwen2.5:3b`")
     sys.exit(1)
 
-eng = InterviewEngine(llm=llm, use_llm=True)   # tất cả layer LLM bật
+eng = InterviewEngine(llm=llm)
 st = new_state(
     "demo-llm", "Data Engineer — Spark/SQL/ETL pipelines",
     "Anonymized CV: 5 yrs python, spark, etl, aws emr; led 3-person team",

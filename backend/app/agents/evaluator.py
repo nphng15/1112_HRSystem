@@ -3,7 +3,7 @@ import re
 from typing import Dict, Optional, List
 
 from backend.app.agents.prompts import EVALUATOR_PROMPT
-from backend.app.agents.llm import LLM
+from backend.app.agents.llm import LLM, LLMUnavailable
 
 
 _CRITERIA = ("relevance", "completeness", "coherence", "accuracy")
@@ -59,7 +59,7 @@ def _extract_valid_scores(data: Optional[dict]) -> Optional[Dict[str, float]]:
     return out
 
 
-class EvaluatorUnavailable(RuntimeError):
+class EvaluatorUnavailable(LLMUnavailable):
     """Không có điểm từ LLM. Không thay bằng cách chấm nào khác."""
 
 

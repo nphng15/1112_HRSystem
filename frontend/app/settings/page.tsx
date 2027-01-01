@@ -7,6 +7,9 @@ import {
   getRankerConfig,
   setRankerConfig,
   clearDatabase,
+  getVideoPolicy,
+  setVideoPolicy,
+  type VideoPolicy,
 } from "@/lib/api";
 import { Field, Notice, PageHeader } from "@/components/ui";
 import type { RankerConfig } from "@/lib/types";
@@ -85,6 +88,30 @@ export default function SettingsPage() {
   const [rankerMsg, setRankerMsg] = useState("");
   const [rankerErr, setRankerErr] = useState(false);
 
+  // Thời hạn lưu video phỏng vấn
+  const [video, setVideo] = useState<VideoPolicy | null>(null);
+  const [videoDays, setVideoDays] = useState(7);
+  const [videoBusy, setVideoBusy] = useState(false);
+  const [videoMsg, setVideoMsg] = useState("");
+  const [videoErr, setVideoErr] = useState(false);
+
+  async function applyVideo(e: React.FormEvent) {
+    e.preventDefault();
+    setVideoBusy(true);
+    setVideoMsg("");
+    setVideoErr(false);
+    try {
+      const saved = await setVideoPolicy(videoDays);
+      setVideo(saved);
+      setVideoMsg(`Đã lưu. Phiên phỏng vấn mới giữ video ${saved.days} ngày.`);
+    } catch (e: any) {
+      setVideoMsg(e.message);
+      setVideoErr(true);
+    } finally {
+      setVideoBusy(false);
+    }
+  }
+
   // Database clear state
   const [clearingDb, setClearingDb] = useState(false);
   const [dbMsg, setDbMsg] = useState("");
@@ -161,6 +188,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     load();
+    getVideoPolicy().then((p) => { setVideo(p); setVideoDays(p.days); }).catch(() => {});
   }, []);
 
   const pv = PROVIDERS[provider] || PROVIDERS.ollama;
@@ -260,6 +288,25 @@ export default function SettingsPage() {
           <button type="submit" disabled={busy} className="btn-primary">{busy ? "Đang lưu…" : "Lưu cấu hình LLM"}</button>
         </form>
       </section>
+
+      {video && (
+        <section className="card space-y-5 p-6">
+          <div>
+            <h2 className="text-base font-semibold text-strong">Lưu video phỏng vấn</h2>
+            <p className="mt-1 text-slate-400">Video tự xóa khi hết hạn. Thay đổi chỉ áp dụng cho phiên tạo sau khi lưu.</p>
+          </div>
+          <form onSubmit={applyVideo} className="space-y-4">
+            <fieldset className="grid gap-3 sm:grid-cols-3">
+              <legend className="sr-only">Thời hạn lưu video</legend>
+              {video.options.map((d) => (
+                <Choice key={d} name="video-days" checked={videoDays === d} onChange={() => setVideoDays(d)} label={`${d} ngày`} />
+              ))}
+            </fieldset>
+            {videoMsg && <Notice error={videoErr}>{videoMsg}</Notice>}
+            <button type="submit" disabled={videoBusy} className="btn-primary">{videoBusy ? "Đang lưu…" : "Lưu thời hạn"}</button>
+          </form>
+        </section>
+      )}
 
       <section className="card space-y-4 p-6">
         <div>

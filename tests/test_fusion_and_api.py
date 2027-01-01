@@ -236,15 +236,15 @@ def test_interview_full_flow_and_fusion(client):
 
     # override
     o = client.post(f"/api/v1/fusion/{sid}/override",
-                    json={"score": 0.85, "reason": "hr reviewed",
-                          "actor": "hr:test"})
+                    json={"s_cv": 0.8, "s_interview": 0.6, "cv_reason": "a", "interview_reason": "b"})
     assert o.status_code == 200
-    assert o.json()["hr_override_score"] == 0.85
+    total = fuse_scores(0.8, 0.6, body["fusion"]["alpha"], body["fusion"]["beta"])["s_final"]
+    assert o.json()["hr_override_score"] == total
 
     # evaluations aggregate
     ev = client.get(f"/api/v1/evaluations/{sid}")
     assert ev.status_code == 200
-    assert ev.json()["fusion"]["hr_override_score"] == 0.85
+    assert ev.json()["fusion"]["hr_override_score"] == total
     assert any(a["action"] == "override_score" for a in ev.json()["audit"])
 
 
@@ -263,7 +263,7 @@ def test_fusion_404_for_missing_session(client):
     assert client.post("/api/v1/fusion/nope", json={}).status_code == 404
 
 
-def test_injection_is_flagged_scored_zero_and_explained(client):
+def test_injection_is_flagged_scored_and_explained(client):
     job = client.post("/api/v1/jobs", json={"title": "DE", "description": "Build pipelines",
                                             "required_skills": "Spark,SQL"}).json()["job_id"]
     cand = client.post("/api/v1/resumes", files={"file": ("a.txt", b"Data engineer with Spark and SQL")},
@@ -280,8 +280,7 @@ def test_injection_is_flagged_scored_zero_and_explained(client):
     assert len(flagged) == 1
     turns = {e["transcript_id"]: e for e in report["evaluations"] if e["transcript_id"]}
     assert len(turns) == 3  # the honest "I don't know" is scored, not flagged
-    zero = turns[flagged[0]["transcript_id"]]
-    assert zero["s_interview"] == 0.0 and "injection" in zero["rationale"]
+    assert turns[flagged[0]["transcript_id"]]["s_interview"] == 0.0   # điểm do Evaluator cho
     mean = sum(e["s_interview"] for e in turns.values()) / 3
 
     for response in (client.post(f"/api/v1/fusion/{sid}", json={}), client.get(f"/api/v1/fusion/{sid}")):
@@ -289,7 +288,7 @@ def test_injection_is_flagged_scored_zero_and_explained(client):
         assert body["fusion"]["s_interview"] == pytest.approx(mean, abs=1e-3)
         text = body["explain"]["rationale"]
         assert "trung bình của 3 câu trả lời" in text
-        assert "1 câu chèn lệnh cho AI tính 0 điểm" in text
+        assert "1 câu nghi chèn lệnh vẫn được chấm, cần HR xem lại" in text
         assert "bị gắn cờ khác" not in text
 
 
@@ -303,10 +302,52 @@ def test_downloaded_report_is_readable(client):
     assert text.startswith("# Báo cáo phỏng vấn: Test Person") and "Chưa có điểm tổng." in text
     client.post(f"/api/v1/interview/{sid}/answer", json={"text": "I built a Spark pipeline."})
     client.post(f"/api/v1/fusion/{sid}", json={})
-    client.post(f"/api/v1/fusion/{sid}/override", json={"score": 0.9, "reason": "Rất hợp"})
+    client.post(f"/api/v1/fusion/{sid}/override", json={"s_interview": 0.9, "interview_reason": "Rất hợp"})
     text = client.get(url).text
-    assert "I built a Spark pipeline." in text and "sửa thành 0.9. Lý do: Rất hợp" in text
+    assert "I built a Spark pipeline." in text and "sửa phỏng vấn 0.9 (lý do: Rất hợp). Điểm tổng sau khi sửa:" in text
     assert "None" not in text
+
+
+def test_hr_edits_each_score_and_the_total_follows(client):
+    sid = client.post("/api/v1/interview/start", json={
+        "candidate_id": _mk_resume(client, jid := _mk_job(client))["candidate_id"], "job_id": jid}).json()["session_id"]
+    edit = lambda **body: client.post(f"/api/v1/fusion/{sid}/override", json={"cv_reason": "CV thiếu", "interview_reason": "chép lời sai", **body})
+    assert edit(s_cv=0.5).status_code == 400   # chưa có điểm tổng
+    client.post(f"/api/v1/interview/{sid}/answer", json={"text": "I built a Spark pipeline."})
+    ai = client.post(f"/api/v1/fusion/{sid}", json={"alpha": 0.6, "beta": 0.4}).json()["fusion"]
+
+    assert edit().status_code == 400 and edit(s_cv=1.2).status_code == 422 and edit(s_cv=0.5, cv_reason=" ").status_code == 400
+    assert edit(s_cv=0.5, s_interview=0.5, interview_reason="").status_code == 400
+    row = edit(s_cv=0.5).json()
+    assert (row["hr_s_cv"], row["hr_s_interview"]) == (0.5, None)
+    assert (row["hr_cv_reason"], row["hr_interview_reason"]) == ("CV thiếu", None)   # không sửa thì không lưu lý do
+    assert row["hr_override_score"] == pytest.approx(0.6 * 0.5 + 0.4 * ai["s_interview"], abs=1e-4)
+    assert [row[k] for k in ("s_cv", "s_interview", "s_final")] == [ai[k] for k in ("s_cv", "s_interview", "s_final")]
+
+    row = edit(s_interview=0.0).json()   # bỏ trống điểm CV: quay về điểm AI
+    assert (row["hr_s_cv"], row["hr_s_interview"]) == (None, 0.0)
+    assert row["hr_override_score"] == pytest.approx(0.6 * ai["s_cv"], abs=1e-4)
+    client.post(f"/api/v1/fusion/{sid}", json={"alpha": 1, "beta": 0})   # đổi trọng số: điểm HR vẫn giữ, tổng tính lại
+    report = client.get(f"/api/v1/evaluations/{sid}").json()
+    assert report["fusion"]["hr_s_interview"] == 0.0 and report["fusion"]["hr_interview_reason"] == "chép lời sai"
+    assert report["fusion"]["hr_override_score"] == pytest.approx(ai["s_cv"], abs=1e-4)
+
+    logged = [a["payload"] for a in report["audit"] if a["action"] == "override_score"]
+    assert len(logged) == 2 and all(p["ai"]["s_interview"] == ai["s_interview"] and "cv_model" in p for p in logged)
+    assert {(p["cv_reason"], p["interview_reason"]) for p in logged} == {("CV thiếu", None), (None, "chép lời sai")}
+    assert next(s for s in client.get("/api/v1/interviews").json() if s["session_id"] == sid)["hr_s_interview"] == 0.0
+
+
+def test_old_database_gets_the_hr_score_columns(tmp_path):
+    from backend.app import db as dbx
+    with dbx.get_conn(str(tmp_path / "old.db")) as conn:
+        conn.execute("CREATE TABLE fusion_results (session_id TEXT, hr_override_score REAL)")
+        conn.execute("INSERT INTO fusion_results VALUES ('s', 0.9)")
+        for _ in range(2):   # chạy lại không lỗi
+            dbx._ensure_hr_scores(conn)
+        assert dict(conn.execute("SELECT * FROM fusion_results").fetchone()) == {
+            "session_id": "s", "hr_override_score": 0.9, "hr_s_cv": None, "hr_s_interview": None,
+            "hr_cv_reason": None, "hr_interview_reason": None}
 
 
 def test_saved_report_keeps_the_matched_skills(client):
@@ -324,9 +365,11 @@ def test_saved_report_keeps_the_matched_skills(client):
 
 
 @pytest.mark.real_evaluator
+@pytest.mark.real_inspector
 def test_answer_is_refused_and_can_be_resent_when_the_llm_is_down(client, monkeypatch):
     from backend.app import main
     from backend.app.agents.evaluator import EvaluatorAgent
+    from backend.app.agents.inspector import InspectorAgent
     monkeypatch.setattr(main, "_llm", main.LLM(provider="rule"))
     jid = _mk_job(client)
     cid = _mk_resume(client, jid)["candidate_id"]
@@ -337,8 +380,11 @@ def test_answer_is_refused_and_can_be_resent_when_the_llm_is_down(client, monkey
         response = send()
         assert response.status_code == 503 and "chấm" in response.json()["detail"]
         assert saved() == ["agent"]   # không lưu câu trả lời chưa chấm, không sang câu mới
-    assert client.post("/api/v1/test/evaluator", json={"input": "I built a Spark pipeline."}).json()["ok"] is False
+    for module in ("inspector", "evaluator"):
+        assert client.post(f"/api/v1/test/{module}", json={"input": "I built a Spark pipeline."}).json()["ok"] is False
 
     monkeypatch.setattr(EvaluatorAgent, "score", lambda self, *a, **k: {"s_interview": 0.75, "rationale": "ok"})
+    assert send().status_code == 503 and saved() == ["agent"]   # chấm được nhưng chưa kiểm tra được chèn lệnh
+    monkeypatch.setattr(InspectorAgent, "inspect", lambda self, text: {"flag": False, "type": "none", "reason": "clean"})
     assert send().status_code == 200
     assert saved() == ["agent", "candidate", "agent"]

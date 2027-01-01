@@ -247,9 +247,11 @@ export const runFusion = (sessionId: string, alpha?: number, beta?: number) =>
 export const getFusion = (sessionId: string) =>
   req<{ fusion: FusionResult; explain: Explainability }>(`/fusion/${sessionId}`);
 
-export const overrideScore = (sessionId: string, score: number, reason: string) =>
+export const overrideScore = (sessionId: string, edit: {
+  s_cv: number | null; s_interview: number | null; cv_reason: string; interview_reason: string;
+}) =>
   req<FusionResult>(`/fusion/${sessionId}/override`,
-    { method: "POST", body: JSON.stringify({ score, reason }) });
+    { method: "POST", body: JSON.stringify(edit) });
 
 // ---- Evaluations (dashboard aggregate) ----
 export const getEvaluation = (sessionId: string) =>
@@ -349,6 +351,20 @@ export interface VideoScore {
 
 export const getConfidence = (session: string) =>
   req<VideoScore[]>(`/interview/${session}/confidence`);
+
+// ---- Video phỏng vấn ----
+export interface SessionVideos {
+  days: number | null;
+  videos: Array<{ transcript_id: string; expires_at: number }>; // giây UNIX
+}
+export const getVideos = (session: string) => req<SessionVideos>(`/interview/${session}/videos`);
+export const getVideoUrl = (session: string, transcript: string) =>
+  `${BASE}/interview/${encodeURIComponent(session)}/video/${encodeURIComponent(transcript)}`;
+
+export interface VideoPolicy { days: number; options: number[] }
+export const getVideoPolicy = () => req<VideoPolicy>(`/video-policy`);
+export const setVideoPolicy = (days: number) =>
+  req<VideoPolicy>(`/video-policy`, { method: "PUT", body: JSON.stringify({ days }) });
 
 // ---- Phòng của ứng viên ----
 export const getCandidateRoom = (token: string) => req<CandidateRoom>(candidatePath(token));
