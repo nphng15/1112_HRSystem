@@ -5,6 +5,7 @@ from backend.app.agents.llm import LLM
 from backend.app.agents.inspector import InspectorAgent
 from backend.app.agents.interviewer import REDIRECT, InterviewerAgent
 from backend.app.agents.evaluator import EvaluatorAgent
+from backend.app.agents.transcript_fixer import TranscriptFixer
 
 
 def counts_in_score(turn: Turn) -> bool:
@@ -19,6 +20,7 @@ class InterviewEngine:
         self.interviewer = InterviewerAgent(llm=self.llm)
         self.inspector = InspectorAgent(llm=self.llm)
         self.evaluator = EvaluatorAgent(llm=self.llm)
+        self.fixer = TranscriptFixer(llm=self.llm)
 
     # ------------------------------------------------------------- node: ask
     def node_ask(self, state: InterviewState) -> InterviewState:
@@ -38,8 +40,8 @@ class InterviewEngine:
         return state
 
     # ----------------------------------------------------- node: inspect+score
-    def node_process_answer(self, state: InterviewState, answer: str) -> InterviewState:
-        """Inspector gắn cờ câu nghi chèn lệnh, Evaluator chấm mọi câu."""
+    def node_process_answer(self, state: InterviewState, answer: str, spoken: bool = False) -> InterviewState:
+        """Inspector gắn cờ câu nghi chèn lệnh, Evaluator chấm mọi câu. Lời nói được sửa từ nghe nhầm trước khi chấm."""
         transcript = state.setdefault("transcript", [])
         # Câu hỏi thật gần nhất: bỏ qua câu nhắc "Let's keep this on-topic", vì nó không có nội dung để chấm.
         asked = [i for i, t in enumerate(transcript) if t.get("speaker") == "agent"]
@@ -49,10 +51,16 @@ class InterviewEngine:
         # Im lặng tới hết giờ không phải gian lận: chấm 0 điểm như một câu bỏ trống.
         verdict = self.inspector.inspect(answer) if answer.strip() else {"flag": False, "type": "none", "reason": ""}
 
+        # Inspector đọc bản gốc; các bước sau đọc bản đã sửa.
+        raw = answer
+        if spoken and not verdict["flag"]:
+            answer = self.fixer.fix(question, raw, state.get("jd_skills"))
+
         turn: Turn = {
             "turn_index": len(transcript),
             "speaker": "candidate",
             "content": answer,
+            "raw_content": raw if raw != answer else "",
             "injection_flag": verdict["flag"],
             "injection_reason": verdict["reason"],
             "flag_type": verdict["type"] if verdict["flag"] else "",
@@ -70,6 +78,7 @@ class InterviewEngine:
             state.get("jd_skills") or [],
             seniority=state.get("seniority", "mid"),
             prev_context=prev_ctx,
+            spoken=spoken,
         )
         turn["scores"] = sc
         turn["rationale"] = sc.get("rationale", "")
@@ -93,12 +102,12 @@ class InterviewEngine:
         self.node_ask(state)
         return state["next_question"]
 
-    def answer(self, state: InterviewState, text: str) -> Dict[str, Any]:
+    def answer(self, state: InterviewState, text: str, spoken: bool = False) -> Dict[str, Any]:
         """
         Nạp câu trả lời ứng viên -> xử lý -> sinh câu hỏi tiếp (nếu chưa xong).
         Trả {flagged, flag_type, done, next_question?, s_interview}
         """
-        self.node_process_answer(state, text)
+        self.node_process_answer(state, text, spoken)
         last = state["transcript"][-1]
         flagged = last.get("injection_flag", False)
 

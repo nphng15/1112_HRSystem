@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS transcripts (
     turn_index       INTEGER NOT NULL,
     speaker          TEXT NOT NULL CHECK (speaker IN ('agent','candidate')),
     content          TEXT NOT NULL,
+    raw_content      TEXT,                           -- ban Whisper chep, khi content da sua tu nghe nham
     injection_flag   INTEGER NOT NULL DEFAULT 0,     -- 0/1 (SQLite bool)
     injection_reason TEXT,
     created_at       TEXT NOT NULL DEFAULT (datetime('now')),

@@ -14,6 +14,7 @@ class Turn(TypedDict, total=False):
     turn_index: int
     speaker: str            # 'agent' | 'candidate'
     content: str
+    raw_content: str        # bản Whisper chép, khi có từ được sửa
     injection_flag: bool    # verdict Inspector
     injection_reason: str
     flag_type: str          # injection | suspected; '' nếu sạch (phiên cũ còn gaming | evasion | offtopic)

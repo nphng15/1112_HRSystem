@@ -371,6 +371,7 @@ def set_llm_config(body: LLMConfigIn):
             eng.interviewer.llm = _llm
             eng.inspector.llm = _llm
             eng.evaluator.llm = _llm
+            eng.fixer.llm = _llm
     return get_llm_config()
 
 
@@ -828,7 +829,7 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
     st = sess["state"]
     engine: InterviewEngine = sess["engine"]
 
-    result = engine.answer(st, text)
+    result = engine.answer(st, text, spoken=body is None)   # câu gõ tay luôn có body
     transcript = st["transcript"]
 
     last_cand = next((t for t in reversed(transcript)
@@ -838,9 +839,10 @@ def _process_answer(session_id: str, sess: Dict[str, Any], text: str,
     with dbx.get_conn() as conn:
         if last_cand is not None:
             tid = dbx.insert_transcript(
-                conn, session_id, last_cand["turn_index"], "candidate", text,
+                conn, session_id, last_cand["turn_index"], "candidate", last_cand["content"],
                 injection_flag=last_cand.get("injection_flag", False),
-                injection_reason=last_cand.get("injection_reason", ""))
+                injection_reason=last_cand.get("injection_reason", ""),
+                raw_content=last_cand.get("raw_content", ""))
             result["transcript_id"] = tid
             if audio_bytes:
                 aid = dbx.insert_audio_recording(
