@@ -49,7 +49,7 @@
 │   2. PII Removal (GDPR/Fairness)   ✅  │ │   - Memory-only buffer → Auto-Purge           │
 │   3. TextCleaner (HTML, stopwords, ✅  │ │     (NO audio persisted on disk/DB)           │
 │      lemmatization)                    │ │                                               │
-│                                        │ │  LangGraph Multi-Agent Core:                  │
+│                                        │ │  Multi-Agent Core (Python, Qwen3 4B):         │
 │  Matching:                             │ │   1. Interviewer Agent — dynamic questions    │
 │   - SBERT embeddings (all-MiniLM-L6-v2)│ │      from CV + JD context                     │
 │   - Cosine similarity (doc-level)      │ │   2. Inspector Agent — real-time transcript    │
@@ -58,7 +58,7 @@
 │                                        │ │      Relevance/Completeness/Coherence/Accuracy│
 │  Baselines (đối chứng):                │ │                                               │
 │   - TF-IDF + Cosine                ✅  │ │  Agents giao tiếp qua Shared State            │
-│   - Keyword Exact Matching             │ │  (LangGraph), không P2P                       │
+│   - Keyword Exact Matching             │ │  (InterviewState), không P2P                  │
 │                                        │ │                                               │
 │  Output: Top-K ranked candidates       │ │  Output: S_Interview + scored transcript      │
 └────────────────────────────────────────┘ └───────────────────────────────────────────────┘

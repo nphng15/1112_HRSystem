@@ -22,10 +22,10 @@ pip install -r requirements.txt
 python scripts\init_db.py        # tạo DB SQLite (9 bảng)
 ```
 
-### 2. Nạp model Ollama (1 lần, ~2GB)
+### 2. Nạp model Ollama (1 lần, ~2,5GB)
 ```bash
 ollama serve                     # để chạy nền (terminal riêng)
-ollama pull qwen2.5:3b
+ollama pull qwen3:4b-instruct-2507-q4_K_M
 ```
 
 ### 3. Cài dependencies Frontend
@@ -96,7 +96,7 @@ Mở trình duyệt:
 |---|---|---|
 | Sidebar `API offline` đỏ | backend chưa chạy | `uvicorn backend.app.main:app --port 8000` |
 | Sidebar `API offline` đỏ (backend 200) | FE proxy lỗi | kiểm tra `.env.local` `NEXT_PUBLIC_API_URL=http://localhost:8000` |
-| `llm=rule` thay vì `ollama` | Ollama chưa chạy / model chưa pull | `ollama serve` + `ollama pull qwen2.5:3b` |
+| `llm=rule` thay vì `ollama` | Ollama chưa chạy / model chưa pull | `ollama serve` + `ollama pull qwen3:4b-instruct-2507-q4_K_M` |
 | `stt=unavailable` | faster-whisper thiếu | `pip install faster-whisper` (voice vẫn text được) |
 | `embedder=hashing` | sentence-transformers chưa cài | `pip install sentence-transformers` |
 | Upload CV 415 | định dạng không hỗ trợ | chỉ `.pdf/.docx/.txt` (`.doc` legacy không) |
