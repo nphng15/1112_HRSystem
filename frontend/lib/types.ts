@@ -76,6 +76,7 @@ export interface Transcript {
   turn_index: number;
   speaker: "agent" | "candidate";
   content: string;
+  raw_content?: string | null;
   injection_flag: boolean;
   injection_reason?: string;
   created_at: string;

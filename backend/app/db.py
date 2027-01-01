@@ -352,7 +352,8 @@ def update_session_status(conn: sqlite3.Connection, session_id: str, status: str
 def insert_transcript(conn: sqlite3.Connection, session_id: str, turn_index: int,
                       speaker: str, content: str,
                       injection_flag: bool = False,
-                      injection_reason: str = "") -> str:
+                      injection_reason: str = "", raw_content: str = "") -> str:
+    """`raw_content`: bản Whisper chép, chỉ lưu khi `content` đã được sửa từ nghe nhầm."""
     tid = _new_id()
     conn.execute(
         "INSERT INTO transcripts (transcript_id, session_id, turn_index, speaker,"
@@ -360,6 +361,10 @@ def insert_transcript(conn: sqlite3.Connection, session_id: str, turn_index: int
         (tid, session_id, turn_index, speaker, content,
          1 if injection_flag else 0, injection_reason),
     )
+    if raw_content:
+        if "raw_content" not in {row["name"] for row in conn.execute("PRAGMA table_info(transcripts)")}:
+            conn.execute("ALTER TABLE transcripts ADD COLUMN raw_content TEXT")
+        conn.execute("UPDATE transcripts SET raw_content=? WHERE transcript_id=?", (raw_content, tid))
     return tid
 
 

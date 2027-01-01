@@ -162,6 +162,12 @@ export default function ReportPage() {
                 <p className="max-w-prose whitespace-pre-wrap break-words leading-relaxed">{t.content || <i className="text-slate-400">
                   {signals.get(t.transcript_id)?.silence_seconds != null ? "Có tiếng nhưng không chép được lời." : "Không có câu trả lời."}
                 </i>}</p>
+                {t.raw_content && (
+                  <details className="max-w-prose text-slate-400">
+                    <summary className="cursor-pointer text-xs">Bản chép lời gốc</summary>
+                    <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed">{t.raw_content}</p>
+                  </details>
+                )}
                 {t.injection_flag && <AnswerFlag reason={t.injection_reason} />}
                 {deadlines.has(t.transcript_id) && (
                   <figure className="max-w-sm">

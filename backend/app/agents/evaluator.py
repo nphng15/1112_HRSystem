@@ -2,7 +2,7 @@ import json
 import re
 from typing import Dict, Optional, List
 
-from backend.app.agents.prompts import EVALUATOR_PROMPT
+from backend.app.agents.prompts import EVALUATOR_PROMPT, SPOKEN_ANSWER_RULES
 from backend.app.agents.llm import LLM, LLMUnavailable
 
 
@@ -75,6 +75,7 @@ class EvaluatorAgent:
         seniority: str = "mid",
         prev_context: str = "",
         reference_answer: Optional[str] = None,
+        spoken: bool = False,
     ) -> Dict:
         jd_skills = jd_skills or []
         if not (answer and answer.strip()):
@@ -112,7 +113,7 @@ class EvaluatorAgent:
                 "answer_status, evidence_quote, rationale, relevance, completeness, coherence, accuracy."
             )
             out = self.llm.chat(
-                EVALUATOR_PROMPT,
+                EVALUATOR_PROMPT + (SPOKEN_ANSWER_RULES if spoken else ""),
                 msg,
                 temperature=0.0,
                 max_tokens=280,
